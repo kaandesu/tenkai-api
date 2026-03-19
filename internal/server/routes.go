@@ -1,0 +1,58 @@
+package server
+
+import (
+	"founders-toolkit-api/internal/agents"
+	"founders-toolkit-api/internal/auth"
+	"founders-toolkit-api/internal/companies"
+	"net/http"
+
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+)
+
+func (s *Server) setupMiddlewares() {
+	s.router.Use(cors.New(cors.Config{
+		AllowOrigins:     []string{"*"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "*"},
+		AllowHeaders:     []string{"Authorization", "Content-Type", "*"},
+		AllowCredentials: true,
+	}))
+}
+
+func (s *Server) registerRoutes() {
+	s.router.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	authGroup := s.router.Group("/auth")
+	{
+		authGroup.POST("/signup", auth.SignUp(s.db))
+		authGroup.POST("/login", auth.Login(s.db))
+		authGroup.POST("/logout", auth.Logout)
+		authGroup.POST("/refresh", auth.RefreshAccessToken(s.db))
+		authGroup.POST("/change-password", auth.AuthenticateUser(s.db), auth.ChangePassword(s.db))
+	}
+
+	agentGroup := s.router.Group("/agents")
+	agentGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		agentGroup.POST("", agents.CreateAgent(s.db))
+		agentGroup.GET("", agents.GetAgents(s.db))
+		agentGroup.GET("/:id", agents.GetAgent(s.db))
+		agentGroup.PATCH("/:id", agents.EditAgent(s.db))
+		agentGroup.DELETE("/:id", agents.DeleteAgent(s.db))
+	}
+
+	companyGroup := s.router.Group("/companies")
+	companyGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		companyGroup.POST("", companies.CreateCompany(s.db))
+		companyGroup.GET("", companies.GetCompanies(s.db))
+		companyGroup.GET("/:id", companies.GetCompany(s.db))
+		companyGroup.PATCH("/:id", companies.EditCompany(s.db))
+		companyGroup.DELETE("/:id", companies.DeleteCompany(s.db))
+		companyGroup.POST("/:id/agents", companies.AssignAgent(s.db))
+		companyGroup.GET("/:id/agents", companies.GetCompanyAgents(s.db))
+		companyGroup.DELETE("/:id/agents/:agentId", companies.RemoveAgent(s.db))
+	}
+}
