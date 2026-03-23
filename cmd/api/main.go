@@ -1,10 +1,12 @@
 package main
 
 import (
-	"founders-toolkit-api/internal/server"
 	"context"
 	"fmt"
+	"founders-toolkit-api/internal/a2a"
+	"founders-toolkit-api/internal/server"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,12 +25,25 @@ func main() {
 
 		fmt.Println("APP_ENV =", os.Getenv("OPENAI_API_KEY"))
 	}
+
+	if os.Getenv("OPENAIAPIKEY") == "" {
+		if apiKey := os.Getenv("OPENAI_API_KEY"); apiKey != "" {
+			_ = os.Setenv("OPENAIAPIKEY", apiKey)
+		}
+	}
+
+	go a2a.StartOrchestrator()
+	go a2a.StartFrontendAgent()
+
+	waitForPort(a2a.OrchestratorPort)
+	waitForPort(a2a.FrontendAgentPort)
+
 	s := server.NewServer()
 	srv := &http.Server{
 		Addr:         "127.0.0.1:" + s.Port(),
 		Handler:      s.Router(),
 		ReadTimeout:  180 * time.Second,
-		WriteTimeout: 180 * time.Second,
+		WriteTimeout: 20 * time.Minute,
 		IdleTimeout:  time.Minute,
 	}
 
@@ -47,6 +62,19 @@ func main() {
 
 	<-done
 	log.Println("Graceful shutdown complete.")
+}
+
+func waitForPort(port int) {
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	for {
+		conn, err := net.DialTimeout("tcp", addr, time.Second)
+		if err == nil {
+			conn.Close()
+			log.Printf("agent ready on %s", addr)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func gracefulShutdown(apiServer *http.Server, done chan struct{}) {
