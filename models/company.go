@@ -15,13 +15,3 @@ type Company struct {
 }
 
 func (Company) TableName() string { return "companies" }
-
-type CompanyAgent struct {
-	ID        int64     `json:"id,omitempty" gorm:"column:id;primaryKey;autoIncrement"`
-	UserID    int64     `json:"user_id,omitempty" gorm:"column:user_id;not null"`
-	CompanyID int64     `json:"company_id,omitempty" gorm:"column:company_id;not null"`
-	AgentID   int64     `json:"agent_id,omitempty" gorm:"column:agent_id;not null"`
-	CreatedAt time.Time `json:"created_at,omitempty" gorm:"column:created_at;autoCreateTime"`
-}
-
-func (CompanyAgent) TableName() string { return "company_agents" }

@@ -1,0 +1,13 @@
+package models
+
+import "time"
+
+type LandingPage struct {
+	ID        int64     `json:"id"         gorm:"primaryKey;autoIncrement"`
+	UserID    int64     `json:"user_id"    gorm:"not null"`
+	CompanyID int64     `json:"company_id" gorm:"not null"`
+	HTML      string    `json:"html"       gorm:"not null"`
+	CreatedAt time.Time `json:"created_at" gorm:"autoCreateTime"`
+}
+
+func (LandingPage) TableName() string { return "landing_pages" }
