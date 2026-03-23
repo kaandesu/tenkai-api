@@ -57,6 +57,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.DELETE("/:id", companies.DeleteCompany(s.db))
 		companyGroup.GET("/:id/agents", companies.GetCompanyAgents(s.db))
 		companyGroup.PATCH("/:id/agents/:agentId", companies.UpdateCompanyAgentStatus(s.db))
+		companyGroup.GET("/:id/agents/:agentId/tasks", companies.GetAgentTasks(s.db))
 		companyGroup.POST("/:id/agents/:agentId/tasks", companies.CreateAgentTask(s.db))
 		companyGroup.POST("/:id/generate", landing.GenerateLandingPage(s.db))
 		companyGroup.GET("/:id/landing-page", landing.GetLatestLandingPage(s.db))
