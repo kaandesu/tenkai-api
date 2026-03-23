@@ -4,6 +4,7 @@ import (
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/response"
 	"founders-toolkit-api/models"
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -39,6 +40,10 @@ func CreateCompany(db *database.Service) gin.HandlerFunc {
 		if err := db.CreateCompany(&company); err != nil {
 			response.Respond(c, http.StatusInternalServerError, "Failed to create company", nil)
 			return
+		}
+
+		if err := db.SeedCompanyAgents(company.ID, user.ID); err != nil {
+			log.Printf("failed to seed agents for company %d: %v", company.ID, err)
 		}
 
 		response.Respond(c, http.StatusCreated, "Company created successfully", company)
@@ -140,74 +145,3 @@ func DeleteCompany(db *database.Service) gin.HandlerFunc {
 	}
 }
 
-func AssignAgent(db *database.Service) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		_u, _ := c.Get("user")
-		user := _u.(models.User)
-
-		companyID := c.Param("id")
-
-		var body struct {
-			AgentID int64 `json:"agent_id" binding:"required"`
-		}
-
-		if err := c.ShouldBindJSON(&body); err != nil {
-			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
-			return
-		}
-
-		// Verify company belongs to user
-		company, err := db.GetCompanyByID(companyID, user.ID)
-		if err != nil {
-			response.Respond(c, http.StatusNotFound, "Company not found", nil)
-			return
-		}
-
-		ca := models.CompanyAgent{
-			UserID:    user.ID,
-			CompanyID: company.ID,
-			AgentID:   body.AgentID,
-		}
-
-		if err := db.AssignAgentToCompany(&ca); err != nil {
-			response.Respond(c, http.StatusConflict, "Agent already assigned to this company", nil)
-			return
-		}
-
-		response.Respond(c, http.StatusCreated, "Agent assigned successfully", ca)
-	}
-}
-
-func GetCompanyAgents(db *database.Service) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		_u, _ := c.Get("user")
-		user := _u.(models.User)
-
-		companyID := c.Param("id")
-
-		agents, err := db.GetCompanyAgents(companyID, user.ID)
-		if err != nil {
-			response.Respond(c, http.StatusInternalServerError, "Failed to fetch company agents", nil)
-			return
-		}
-
-		response.Respond(c, http.StatusOK, "Company agents fetched successfully", agents)
-	}
-}
-
-func RemoveAgent(db *database.Service) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		_u, _ := c.Get("user")
-		user := _u.(models.User)
-
-		companyID := c.Param("id")
-		agentID := c.Param("agentId")
-
-		if err := db.RemoveAgentFromCompany(companyID, agentID, user.ID); err != nil {
-			response.Respond(c, http.StatusNotFound, "Assignment not found", nil)
-			return
-		}
-
-		response.Respond(c, http.StatusOK, "Agent removed from company successfully", nil)
-	}
-}
