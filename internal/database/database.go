@@ -126,18 +126,44 @@ func (s *Service) DeleteCompany(id string, userID int64) error {
 	return s.DB.Delete(&company).Error
 }
 
-func (s *Service) AssignAgentToCompany(ca *models.CompanyAgent) error {
-	return s.DB.Create(ca).Error
+func (s *Service) SeedCompanyAgents(companyID, userID int64) error {
+	predefined := []struct{ name, title string }{
+		{"Developer Agent", "Software Developer"},
+		{"Market Research Agent", "Market Research Analyst"},
+		{"Marketing Agent", "Marketing Specialist"},
+		{"CEO Assistant", "Executive Assistant"},
+	}
+	for _, p := range predefined {
+		agent := models.CompanyAgent{
+			UserID:    userID,
+			CompanyID: companyID,
+			Name:      p.name,
+			Title:     p.title,
+			Status:    "sleeping",
+		}
+		if err := s.DB.Create(&agent).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func (s *Service) GetCompanyAgents(companyID string, userID int64) ([]models.CompanyAgent, error) {
+func (s *Service) GetCompanyAgentsByCompanyID(companyID string, userID int64) ([]models.CompanyAgent, error) {
 	var agents []models.CompanyAgent
 	err := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID).Find(&agents).Error
 	return agents, err
 }
 
-func (s *Service) RemoveAgentFromCompany(companyID string, agentID string, userID int64) error {
-	result := s.DB.Where("company_id = ? AND agent_id = ? AND user_id = ?", companyID, agentID, userID).Delete(&models.CompanyAgent{})
+func (s *Service) GetCompanyAgentByID(agentID string, companyID string, userID int64) (models.CompanyAgent, error) {
+	var agent models.CompanyAgent
+	err := s.DB.Where("id = ? AND company_id = ? AND user_id = ?", agentID, companyID, userID).First(&agent).Error
+	return agent, err
+}
+
+func (s *Service) UpdateCompanyAgentStatus(agentID string, companyID string, userID int64, status string) error {
+	result := s.DB.Model(&models.CompanyAgent{}).
+		Where("id = ? AND company_id = ? AND user_id = ?", agentID, companyID, userID).
+		Update("status", status)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -145,4 +171,26 @@ func (s *Service) RemoveAgentFromCompany(companyID string, agentID string, userI
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+func (s *Service) CreateAgentTask(task *models.AgentTask) error {
+	return s.DB.Create(task).Error
+}
+
+func (s *Service) GetAgentTasks(agentID string, userID int64) ([]models.AgentTask, error) {
+	var tasks []models.AgentTask
+	err := s.DB.Where("agent_id = ? AND user_id = ?", agentID, userID).Find(&tasks).Error
+	return tasks, err
+}
+
+func (s *Service) CreateLandingPage(lp *models.LandingPage) error {
+	return s.DB.Create(lp).Error
+}
+
+func (s *Service) GetLatestLandingPageByCompany(companyID string, userID int64) (models.LandingPage, error) {
+	var lp models.LandingPage
+	err := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID).
+		Order("created_at DESC").
+		First(&lp).Error
+	return lp, err
 }
