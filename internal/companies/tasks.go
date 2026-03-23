@@ -10,6 +10,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func GetAgentTasks(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		_u, _ := c.Get("user")
+		user := _u.(models.User)
+
+		agentID := c.Param("agentId")
+
+		tasks, err := db.GetAgentTasks(agentID, user.ID)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to fetch tasks", nil)
+			return
+		}
+
+		response.Respond(c, http.StatusOK, "Tasks fetched successfully", tasks)
+	}
+}
+
 func CreateAgentTask(db *database.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_u, _ := c.Get("user")
