@@ -4,6 +4,7 @@ import (
 	"founders-toolkit-api/internal/agents"
 	"founders-toolkit-api/internal/auth"
 	"founders-toolkit-api/internal/companies"
+	"founders-toolkit-api/internal/landing"
 	"net/http"
 
 	"github.com/gin-contrib/cors"
@@ -23,6 +24,9 @@ func (s *Server) registerRoutes() {
 	s.router.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+
+	// DEBUG ONLY — remove before deploying to production
+	s.router.GET("/debug/run-prompt", landing.DoNotUseOnlyForDebug(s.db))
 
 	authGroup := s.router.Group("/auth")
 	{
@@ -51,8 +55,10 @@ func (s *Server) registerRoutes() {
 		companyGroup.GET("/:id", companies.GetCompany(s.db))
 		companyGroup.PATCH("/:id", companies.EditCompany(s.db))
 		companyGroup.DELETE("/:id", companies.DeleteCompany(s.db))
-		companyGroup.POST("/:id/agents", companies.AssignAgent(s.db))
 		companyGroup.GET("/:id/agents", companies.GetCompanyAgents(s.db))
-		companyGroup.DELETE("/:id/agents/:agentId", companies.RemoveAgent(s.db))
+		companyGroup.PATCH("/:id/agents/:agentId", companies.UpdateCompanyAgentStatus(s.db))
+		companyGroup.POST("/:id/agents/:agentId/tasks", companies.CreateAgentTask(s.db))
+		companyGroup.POST("/:id/generate", landing.GenerateLandingPage(s.db))
+		companyGroup.GET("/:id/landing-page", landing.GetLatestLandingPage(s.db))
 	}
 }
