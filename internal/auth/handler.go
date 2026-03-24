@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/response"
 	"founders-toolkit-api/models"
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -22,6 +24,15 @@ func SignUp(db *database.Service) gin.HandlerFunc {
 		var body struct {
 			Email    string `json:"email" binding:"required,email"`
 			Password string `json:"password" binding:"required,min=6"`
+			Onboard  *struct {
+				Name           string   `json:"name"`
+				About          string   `json:"about"`
+				CompanyName    string   `json:"companyName"`
+				CompanyIdea    string   `json:"companyIdea"`
+				Involvement    int      `json:"involvement"`
+				BrandVibe      string   `json:"brandVibe"`
+				SelectedColors []string `json:"selectedColors"`
+			} `json:"onboard"`
 		}
 
 		if err := c.ShouldBindJSON(&body); err != nil {
@@ -57,12 +68,61 @@ func SignUp(db *database.Service) gin.HandlerFunc {
 			return
 		}
 
-		response.Respond(c, http.StatusCreated, "User created successfully",
-			gin.H{
-				"access_token":  accessToken,
-				"refresh_token": refreshToken,
-				"expires_in":    900, // 15mins
-			})
+		data := gin.H{
+			"access_token":  accessToken,
+			"refresh_token": refreshToken,
+			"expires_in":    900, // 15mins
+		}
+
+		if body.Onboard != nil {
+			company := &models.Company{
+				UserID: user.ID,
+				Name:   body.Onboard.CompanyName,
+			}
+			if err := db.CreateCompany(company); err != nil {
+				log.Printf("[signup] failed to create company during onboarding: %v", err)
+			} else {
+				if err := db.SeedCompanyAgents(company.ID, user.ID); err != nil {
+					log.Printf("[signup] failed to seed agents for company %d: %v", company.ID, err)
+				}
+
+				branding, design, preference, err := companies.GenerateCompanyDocs(companies.DocInput{
+					UserName:       body.Onboard.Name,
+					About:          body.Onboard.About,
+					CompanyName:    body.Onboard.CompanyName,
+					CompanyIdea:    body.Onboard.CompanyIdea,
+					Involvement:    body.Onboard.Involvement,
+					BrandVibe:      body.Onboard.BrandVibe,
+					SelectedColors: body.Onboard.SelectedColors,
+				})
+				if err != nil {
+					log.Printf("[signup] failed to generate company docs: %v", err)
+				} else {
+					doc := &models.CompanyDoc{
+						UserID:         user.ID,
+						CompanyID:      company.ID,
+						UserName:       body.Onboard.Name,
+						About:          body.Onboard.About,
+						CompanyName:    body.Onboard.CompanyName,
+						CompanyIdea:    body.Onboard.CompanyIdea,
+						Involvement:    body.Onboard.Involvement,
+						BrandVibe:      body.Onboard.BrandVibe,
+						SelectedColors: models.StringArray(body.Onboard.SelectedColors),
+						BrandingDoc:    branding,
+						DesignDoc:      design,
+						PreferenceDoc:  preference,
+					}
+					if err := db.CreateCompanyDoc(doc); err != nil {
+						log.Printf("[signup] failed to save company doc: %v", err)
+					} else {
+						data["company"] = company
+						data["company_doc"] = doc
+					}
+				}
+			}
+		}
+
+		response.Respond(c, http.StatusCreated, "User created successfully", data)
 	}
 }
 
