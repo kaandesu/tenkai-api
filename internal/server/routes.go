@@ -61,5 +61,10 @@ func (s *Server) registerRoutes() {
 		companyGroup.POST("/:id/agents/:agentId/tasks", companies.CreateAgentTask(s.db))
 		companyGroup.POST("/:id/generate", landing.GenerateLandingPage(s.db))
 		companyGroup.GET("/:id/landing-page", landing.GetLatestLandingPage(s.db))
+		companyGroup.POST("/:id/docs", companies.CreateCompanyDocs(s.db))
+		companyGroup.GET("/:id/docs", companies.GetCompanyDocs(s.db))
+		companyGroup.PATCH("/:id/docs/branding", companies.UpdateBrandingDoc(s.db))
+		companyGroup.PATCH("/:id/docs/design", companies.UpdateDesignDoc(s.db))
+		companyGroup.PATCH("/:id/docs/preference", companies.UpdatePreferenceDoc(s.db))
 	}
 }
