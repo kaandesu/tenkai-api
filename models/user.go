@@ -4,25 +4,58 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
 type StringArray []string
+
+func (s StringArray) Value() (driver.Value, error) {
+	if s == nil {
+		return nil, nil
+	}
+	elems := make([]string, len(s))
+	for i, v := range s {
+		elems[i] = `"` + strings.ReplaceAll(v, `"`, `\"`) + `"`
+	}
+	return "{" + strings.Join(elems, ",") + "}", nil
+}
 
 func (s *StringArray) Scan(value interface{}) error {
 	if value == nil {
 		*s = nil
 		return nil
 	}
-	b, ok := value.([]byte)
-	if !ok {
+	var str string
+	switch v := value.(type) {
+	case []byte:
+		str = string(v)
+	case string:
+		str = v
+	default:
 		return fmt.Errorf("failed to scan StringArray: %v", value)
 	}
-	return json.Unmarshal(b, s)
-}
-
-func (s StringArray) Value() (driver.Value, error) {
-	return json.Marshal(s)
+	str = strings.TrimSpace(str)
+	if str == "{}" {
+		*s = StringArray{}
+		return nil
+	}
+	if !strings.HasPrefix(str, "{") || !strings.HasSuffix(str, "}") {
+		return fmt.Errorf("invalid postgres array: %s", str)
+	}
+	str = str[1 : len(str)-1]
+	parts := strings.Split(str, ",")
+	result := make(StringArray, len(parts))
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		if strings.HasPrefix(p, `"`) && strings.HasSuffix(p, `"`) {
+			p = p[1 : len(p)-1]
+			p = strings.ReplaceAll(p, `\"`, `"`)
+		}
+		result[i] = p
+	}
+	*s = result
+	return nil
 }
 
 type User struct {
