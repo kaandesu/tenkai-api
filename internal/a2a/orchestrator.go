@@ -54,9 +54,20 @@ func StartOrchestrator() {
 	plannerAgent := agents.
 		New("Landing Page Planner").
 		WithInstructions(`You are a senior product strategist and landing page architect.
-Given a product idea, produce a detailed plan for a single-page landing page with a waiting list.
+
+You may receive input in this format:
+---BRANDING---
+<brand identity guide>
+---IDEA---
+<product idea>
+
+If a BRANDING section is present, use it as the authoritative source for the company's visual identity:
+extract the exact color palette, typography, tone, and mood from it and use them in your plan.
+If no BRANDING section is present, invent a compelling design identity yourself.
+
+Produce a detailed plan for a single-page landing page with a waiting list.
 Include: product name & tagline, target audience assumptions, 3-5 key features, what makes it unique,
-color palette & design identity (dark/light, fonts, mood), page sections (hero, features, social proof, CTA/waitlist),
+color palette & design identity (exact hex codes, fonts, mood), page sections (hero, features, social proof, CTA/waitlist),
 copy for each section, and technical notes (pure HTML/CSS/JS, no framework, index.html with all CSS and JS embedded).
 Output in structured markdown. Be creative, opinionated, and specific.`).
 		WithModel("gpt-4.1-mini")

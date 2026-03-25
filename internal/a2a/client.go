@@ -12,7 +12,7 @@ import (
 	"github.com/a2aproject/a2a-go/a2aclient/agentcard"
 )
 
-func CallOrchestrator(idea string) (string, error) {
+func CallOrchestrator(idea, brandingDoc string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
@@ -29,7 +29,15 @@ func CallOrchestrator(idea string) (string, error) {
 		return "", fmt.Errorf("create orchestrator client: %w", err)
 	}
 
-	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: idea})
+	input := idea
+	if brandingDoc != "" {
+		input = fmt.Sprintf("---BRANDING---\n%s\n---IDEA---\n%s", brandingDoc, idea)
+		log.Printf("[a2a] sending idea + branding doc (%d chars) to orchestrator", len(input))
+	} else {
+		log.Printf("[a2a] sending idea only (no branding doc) to orchestrator")
+	}
+
+	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: input})
 	resp, err := client.SendMessage(ctx, &a2a.MessageSendParams{Message: msg})
 	if err != nil {
 		return "", fmt.Errorf("send message to orchestrator: %w", err)
@@ -46,7 +54,7 @@ func CallOrchestrator(idea string) (string, error) {
 	return fmt.Sprintf("%+v", resp), nil
 }
 
-func CallFrontendAgent(planID, plan string) (string, error) {
+func CallFrontendAgent(planID, plan, designDoc, existingHTML, companyID string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
@@ -64,7 +72,20 @@ func CallFrontendAgent(planID, plan string) (string, error) {
 		return "", fmt.Errorf("create frontend agent client: %w", err)
 	}
 
-	input := fmt.Sprintf("PLAN_ID:%s\n%s", planID, plan)
+	var input string
+	if designDoc != "" && existingHTML != "" {
+		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\n---DESIGN_DOC---\n%s\n---PLAN---\n%s\n---EXISTING_HTML---\n%s", planID, companyID, designDoc, plan, existingHTML)
+		log.Printf("[a2a] mode=update — sending plan + design doc + existing HTML (%d chars total) to frontend agent", len(input))
+	} else if designDoc != "" {
+		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\n---DESIGN_DOC---\n%s\n---PLAN---\n%s", planID, companyID, designDoc, plan)
+		log.Printf("[a2a] mode=create — sending plan + design doc (%d chars total) to frontend agent", len(input))
+	} else if existingHTML != "" {
+		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\n%s\n---EXISTING_HTML---\n%s", planID, companyID, plan, existingHTML)
+		log.Printf("[a2a] mode=update — sending plan + existing HTML (%d chars total) to frontend agent", len(input))
+	} else {
+		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\n%s", planID, companyID, plan)
+		log.Printf("[a2a] mode=create — sending plan only to frontend agent")
+	}
 	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: input})
 	resp, err := client.SendMessage(ctx, &a2a.MessageSendParams{Message: msg})
 	if err != nil {
