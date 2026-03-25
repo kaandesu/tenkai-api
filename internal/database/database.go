@@ -217,3 +217,47 @@ func (s *Service) GetLatestLandingPageByCompany(companyID string, userID int64) 
 		First(&lp).Error
 	return lp, err
 }
+
+func (s *Service) GetLandingPagesByCompany(companyID string, userID int64) ([]models.LandingPageEntry, error) {
+	var entries []models.LandingPageEntry
+	err := s.DB.Model(&models.LandingPage{}).
+		Select("id, created_at, html").
+		Where("company_id = ? AND user_id = ?", companyID, userID).
+		Order("created_at DESC").
+		Find(&entries).Error
+	return entries, err
+}
+
+func (s *Service) GetLandingPageByID(pageID string, companyID string, userID int64) (models.LandingPage, error) {
+	var lp models.LandingPage
+	err := s.DB.Where("id = ? AND company_id = ? AND user_id = ?", pageID, companyID, userID).First(&lp).Error
+	return lp, err
+}
+
+func (s *Service) GetCompanyByIDPublic(id int64) (models.Company, error) {
+	var company models.Company
+	err := s.DB.First(&company, id).Error
+	return company, err
+}
+
+func (s *Service) CreateWaitingListEntry(entry *models.WaitingListEntry) error {
+	return s.DB.Create(entry).Error
+}
+
+func (s *Service) GetWaitingListByCompany(companyID string, userID int64) ([]models.WaitingListEntry, error) {
+	var entries []models.WaitingListEntry
+	err := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID).
+		Order("created_at DESC").
+		Find(&entries).Error
+	return entries, err
+}
+
+func (s *Service) GetAgentPlan(companyID string, userID int64, planType string) (models.AgentPlan, error) {
+	var plan models.AgentPlan
+	err := s.DB.Where("company_id = ? AND user_id = ? AND type = ?", companyID, userID, planType).First(&plan).Error
+	return plan, err
+}
+
+func (s *Service) CreateAgentPlan(plan *models.AgentPlan) error {
+	return s.DB.Create(plan).Error
+}
