@@ -11,3 +11,9 @@ type LandingPage struct {
 }
 
 func (LandingPage) TableName() string { return "landing_pages" }
+
+type LandingPageEntry struct {
+	ID        int64     `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	HTML      string    `json:"html"`
+}
