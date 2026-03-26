@@ -1,15 +1,33 @@
 package landing
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
 	"founders-toolkit-api/internal/a2a"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/models"
 	"log"
 	"net/http"
+	"regexp"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
+
+func generateSlug(companyName string) string {
+	re := regexp.MustCompile(`[^a-z0-9]+`)
+	base := strings.Trim(re.ReplaceAllString(strings.ToLower(companyName), "-"), "-")
+	if base == "" {
+		base = "page"
+	}
+	b := make([]byte, 3)
+	rand.Read(b)
+	return fmt.Sprintf("%s-%s", base, hex.EncodeToString(b))
+}
 
 func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -96,6 +114,7 @@ func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 			UserID:    user.ID,
 			CompanyID: company.ID,
 			HTML:      html,
+			Slug:      generateSlug(company.Name),
 		}
 		if err := db.CreateLandingPage(lp); err != nil {
 			log.Printf("[landing] db error: %v", err)
@@ -165,5 +184,52 @@ func GetLatestLandingPage(db *database.Service) gin.HandlerFunc {
 		}
 
 		c.JSON(http.StatusOK, lp)
+	}
+}
+
+func SetPublished(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		_u, _ := c.Get("user")
+		user := _u.(models.User)
+
+		companyID := c.Param("id")
+		pageID := c.Param("pageId")
+
+		var body struct {
+			Published bool `json:"published"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "field 'published' (bool) is required"})
+			return
+		}
+
+		if err := db.SetLandingPagePublished(pageID, companyID, user.ID, body.Published); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "landing page not found"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update"})
+			return
+		}
+
+		action := "unpublished"
+		if body.Published {
+			action = "published"
+		}
+		log.Printf("[landing] page %s %s by user %d", pageID, action, user.ID)
+		c.JSON(http.StatusOK, gin.H{"published": body.Published})
+	}
+}
+
+func ServePage(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		slug := c.Param("slug")
+		lp, err := db.GetLandingPageBySlug(slug)
+		if err != nil || !lp.Published {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Header("Content-Type", "text/html; charset=utf-8")
+		c.String(http.StatusOK, lp.HTML)
 	}
 }
