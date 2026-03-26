@@ -4,6 +4,7 @@ import (
 	"founders-toolkit-api/models"
 	"log"
 	"os"
+	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -221,11 +222,35 @@ func (s *Service) GetLatestLandingPageByCompany(companyID string, userID int64) 
 func (s *Service) GetLandingPagesByCompany(companyID string, userID int64) ([]models.LandingPageEntry, error) {
 	var entries []models.LandingPageEntry
 	err := s.DB.Model(&models.LandingPage{}).
-		Select("id, created_at, html").
+		Select("id, created_at, html, published, slug, published_at").
 		Where("company_id = ? AND user_id = ?", companyID, userID).
 		Order("created_at DESC").
 		Find(&entries).Error
 	return entries, err
+}
+
+func (s *Service) GetLandingPageBySlug(slug string) (models.LandingPage, error) {
+	var lp models.LandingPage
+	err := s.DB.Where("slug = ?", slug).First(&lp).Error
+	return lp, err
+}
+
+func (s *Service) SetLandingPagePublished(pageID string, companyID string, userID int64, published bool) error {
+	updates := map[string]any{"published": published, "published_at": nil}
+	if published {
+		now := time.Now()
+		updates["published_at"] = now
+	}
+	result := s.DB.Model(&models.LandingPage{}).
+		Where("id = ? AND company_id = ? AND user_id = ?", pageID, companyID, userID).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (s *Service) GetLandingPageByID(pageID string, companyID string, userID int64) (models.LandingPage, error) {
