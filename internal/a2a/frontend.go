@@ -365,7 +365,7 @@ Your specification must cover:
 - Any animations or micro-interactions (scroll reveals, hover effects, transitions)
 
 Output ONLY the specification — no preamble, no explanation, no markdown fences.`).
-		WithModel("gpt-4.1-mini")
+		WithModel("gpt-4.1")
 
 	executor := &frontendExecutor{promptAgent: promptAgent}
 
