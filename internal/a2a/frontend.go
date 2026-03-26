@@ -95,31 +95,15 @@ func savePrompt(planID, prompt string) {
 	log.Printf("[frontend-agent] saved derived prompt to %s", path)
 }
 
-// injectWaitingListCode is a fallback: if the model ignored the WL instructions and WL_URL
-// is missing from the generated HTML, this injects the waiting list script and wires it to
-// the first form on the page before </body>.
+// injectWaitingListCode is a fallback: if the model ignored the WL instructions and the
+// snippet is missing, inject it directly before </body>.
 func injectWaitingListCode(html, companyID string) string {
-	if strings.Contains(html, "WL_URL") {
+	snippet := waitingListSnippet(companyID)
+	if strings.Contains(html, snippet[:60]) {
 		return html
 	}
-	log.Printf("[frontend-agent] WARNING: model did not include waiting list code — injecting fallback")
-	apiURL := config.APIBaseURL()
-	script := fmt.Sprintf(`<script>
-var WL_URL="%s/public/waiting-list";
-var WL_CID=%s;
-function wlSubmit(e,n,m,sEl,errEl,fEl){var b={company_id:WL_CID,email:e,source_url:window.location.href};if(n)b.name=n;if(m)b.message=m;fetch(WL_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(r.ok){fEl.style.display="none";sEl.style.display="block";}else{errEl.textContent="Something went wrong. Please try again.";errEl.style.display="block";}}).catch(function(){errEl.textContent="Something went wrong. Please try again.";errEl.style.display="block";});}
-document.addEventListener("DOMContentLoaded",function(){
-  var form=document.querySelector("form");
-  if(!form)return;
-  var emailEl=form.querySelector('input[type="email"]');
-  var nameEl=form.querySelector('input[type="text"]');
-  var sEl=document.createElement("p");sEl.textContent="You're on the list!";sEl.style.display="none";sEl.style.color="green";
-  var errEl=document.createElement("p");errEl.style.display="none";errEl.style.color="red";
-  form.after(errEl);form.after(sEl);
-  form.addEventListener("submit",function(ev){ev.preventDefault();wlSubmit(emailEl?emailEl.value:"",nameEl?nameEl.value:"","",sEl,errEl,form);});
-});
-</script>`, apiURL, companyID)
-
+	log.Printf("[frontend-agent] WARNING: model did not include waiting list snippet — injecting fallback")
+	script := "<script>" + snippet + "</script>"
 	idx := strings.LastIndex(html, "</body>")
 	if idx == -1 {
 		return html + script
@@ -170,7 +154,7 @@ func SanitizeHTML(s string) string {
 
 // runOpenAI sends the prompt to gpt-4.1 and returns the generated HTML directly.
 // If existingHTML is non-empty, the model is asked to review and improve the existing page (update mode).
-func runOpenAI(ctx context.Context, htmlPrompt, existingHTML string) (string, error) {
+func runOpenAI(ctx context.Context, htmlPrompt, existingHTML, companyID string) (string, error) {
 	log.Printf("[openai] ========================================")
 	if existingHTML != "" {
 		log.Printf("[openai] update mode — existing HTML is %d bytes, will review and improve", len(existingHTML))
@@ -184,25 +168,34 @@ func runOpenAI(ctx context.Context, htmlPrompt, existingHTML string) (string, er
 
 	client := openai.NewClient()
 
-	const createSystemMsg = `You are an expert frontend developer. Output a complete, working HTML landing page and NOTHING ELSE.
+	snippet := waitingListSnippet(companyID)
+	createSystemMsg := fmt.Sprintf(`You are an expert frontend developer. Output a complete, working HTML landing page and NOTHING ELSE.
 
-ABSOLUTE RULES — breaking any of these makes the output unusable:
-1. Your response MUST begin with <!DOCTYPE html> — the very first character must be <
-2. ZERO HTML comments (<!-- -->) anywhere in the output — not a single one
-3. ZERO markdown — no backtick fences, no asterisks, no preamble text
-4. All CSS inside one <style> block, all JavaScript inside one <script> block before </body>
-5. No external files, no CDN links, no imports — fully self-contained
-6. No <a href> links that navigate away from the page
-7. Form inputs MUST be real <input type="email">, <input type="text"> elements — never styled divs
-8. COPY THE VARIABLES WL_URL AND WL_CID AND THE ENTIRE wlSubmit FUNCTION FROM THE SPEC INTO YOUR <script> BLOCK EXACTLY AS WRITTEN — do not rename, rewrite, or omit any part. Wire it to the form submit event exactly as the spec instructs.`
+RULE #1 — NON-NEGOTIABLE — WAITING LIST FETCH:
+Your <script> block MUST contain this snippet VERBATIM (copy it character for character):
+%s
+Do not rewrite it. Do not move it. Do not omit it. It must be inside the <script> block before </body>.
 
-	const updateSystemMsg = `You are an expert frontend developer. You will receive an existing HTML page and an updated spec. Apply only what needs to change. Output the complete updated HTML and NOTHING ELSE.
+REMAINING RULES:
+2. Your response MUST begin with <!DOCTYPE html> — the very first character must be <
+3. ZERO HTML comments (<!-- -->) anywhere in the output — not a single one
+4. ZERO markdown — no backtick fences, no asterisks, no preamble text
+5. All CSS inside one <style> block, all JavaScript inside one <script> block before </body>
+6. No external files, no CDN links, no imports — fully self-contained
+7. No <a href> links that navigate away from the page
+8. Form inputs MUST be real <input type="email"> elements — never styled divs`, snippet)
 
-ABSOLUTE RULES:
-1. Response MUST begin with <!DOCTYPE html> — first character is <
-2. ZERO HTML comments (<!-- -->) anywhere
-3. ZERO markdown — no backtick fences, no preamble
-4. Keep all existing functionality intact, especially the waiting list fetch() code`
+	updateSystemMsg := fmt.Sprintf(`You are an expert frontend developer. You will receive an existing HTML page and an updated spec. Apply only what needs to change. Output the complete updated HTML and NOTHING ELSE.
+
+RULE #1 — NON-NEGOTIABLE — WAITING LIST FETCH:
+Your <script> block MUST contain this snippet VERBATIM:
+%s
+
+REMAINING RULES:
+2. Response MUST begin with <!DOCTYPE html> — first character is <
+3. ZERO HTML comments (<!-- -->) anywhere
+4. ZERO markdown — no backtick fences, no preamble
+5. Keep all existing functionality intact`, snippet)
 
 	var systemMsg string
 	var userMsg string
@@ -284,34 +277,29 @@ type frontendExecutor struct {
 
 var _ a2asrv.AgentExecutor = (*frontendExecutor)(nil)
 
-// waitingListAPIInstructions returns the mandatory API integration block.
-// It contains actual JS code the model must copy verbatim — no inline comments
-// so the model doesn't reproduce them in the output.
-func waitingListAPIInstructions(companyID string) string {
+// waitingListSnippet returns the minimal JS snippet the model must copy verbatim.
+// Kept intentionally simple — just email, just fetch, no validation, no complex wiring.
+func waitingListSnippet(companyID string) string {
 	apiURL := config.APIBaseURL()
-	return fmt.Sprintf(`
-
-WAITING LIST FORM — MANDATORY:
-The waiting list modal form must submit via JavaScript fetch using this exact code:
-
-var WL_URL = "%s/public/waiting-list";
-var WL_CID = %s;
-function wlSubmit(emailVal, nameVal, msgVal, successEl, errorEl, formEl) {
-  var body = {company_id: WL_CID, email: emailVal, source_url: window.location.href};
-  if (nameVal) body.name = nameVal;
-  if (msgVal) body.message = msgVal;
-  fetch(WL_URL, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})
-    .then(function(r) {
-      if (r.ok) { formEl.style.display = "none"; successEl.style.display = "block"; }
-      else { errorEl.textContent = "Something went wrong. Please try again."; errorEl.style.display = "block"; }
-    })
-    .catch(function() { errorEl.textContent = "Something went wrong. Please try again."; errorEl.style.display = "block"; });
+	snippet := fmt.Sprintf(
+		`document.addEventListener('DOMContentLoaded',function(){var f=document.querySelector('form');if(!f)return;f.addEventListener('submit',function(e){e.preventDefault();var em=f.querySelector('input[type="email"]');if(!em)return;fetch('%s/public/waiting-list',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({company_id:%s,email:em.value,source_url:window.location.href})});f.outerHTML='<p style="font-size:1.1em;font-weight:bold">Thanks! We will be in touch.</p>';});});`,
+		apiURL, companyID,
+	)
+	log.Printf("[frontend-agent] waiting list snippet (company_id=%s, api=%s): %s", companyID, apiURL, snippet)
+	return snippet
 }
 
-Wire wlSubmit to the form's submit event handler. Pass the actual DOM elements for successEl, errorEl, formEl.
-The form must have at minimum an email input (type="email", required) and a submit button.
-Name and message inputs are encouraged but optional.
-`, apiURL, companyID)
+// waitingListInstruction returns the full instruction block injected into the prompt.
+func waitingListInstruction(companyID string) string {
+	return fmt.Sprintf(`
+RULE #1 — WAITING LIST FETCH (NON-NEGOTIABLE):
+The page MUST include a form with one <input type="email"> field and a submit button.
+Copy this JavaScript snippet VERBATIM into the <script> block — do not rewrite or paraphrase it:
+
+%s
+
+That is all the waiting list logic needed. Do not add validation. Do not add extra fields. Just copy it.
+`, waitingListSnippet(companyID))
 }
 
 func (e *frontendExecutor) Execute(ctx context.Context, reqCtx *a2asrv.RequestContext, q eventqueue.Queue) error {
@@ -348,12 +336,11 @@ func (e *frontendExecutor) Execute(ctx context.Context, reqCtx *a2asrv.RequestCo
 	}
 	log.Printf("[frontend-agent] design spec ready (%d chars)", len(claudePrompt))
 
-	// Wrap the design spec in a direct HTML generation prompt.
-	// The prompt agent outputs design details; we own the implementation rules and API wiring.
+	// Waiting list instruction goes FIRST so the model sees it before anything else.
 	htmlPrompt := fmt.Sprintf(
-		"Build a complete, production-quality single-page HTML landing page from this specification.\n\nPAGE SPECIFICATION:\n%s%s",
+		"%sBuild a complete, production-quality single-page HTML landing page from this specification.\n\nPAGE SPECIFICATION:\n%s",
+		waitingListInstruction(companyID),
 		claudePrompt,
-		waitingListAPIInstructions(companyID),
 	)
 	log.Printf("[frontend-agent] full HTML prompt ready (%d chars, api=%s, company_id=%s)", len(htmlPrompt), config.APIBaseURL(), companyID)
 
@@ -361,7 +348,7 @@ func (e *frontendExecutor) Execute(ctx context.Context, reqCtx *a2asrv.RequestCo
 
 	savePrompt(planID, claudePrompt)
 
-	html, err := runOpenAI(ctx, claudePrompt, existingHTML)
+	html, err := runOpenAI(ctx, claudePrompt, existingHTML, companyID)
 	if err != nil {
 		return err
 	}
