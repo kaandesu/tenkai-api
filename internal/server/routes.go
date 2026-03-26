@@ -26,6 +26,9 @@ func (s *Server) registerRoutes() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
+	// Public — serve published landing pages
+	s.router.GET("/p/:slug", landing.ServePage(s.db))
+
 	// Public — no auth required (called from generated landing pages)
 	publicGroup := s.router.Group("/public")
 	{
@@ -70,6 +73,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.GET("/:id/landing-page", landing.GetLatestLandingPage(s.db))
 		companyGroup.GET("/:id/landing-pages", landing.ListLandingPages(s.db))
 		companyGroup.GET("/:id/landing-pages/:pageId", landing.GetLandingPage(s.db))
+		companyGroup.PATCH("/:id/landing-pages/:pageId/publish", landing.SetPublished(s.db))
 		companyGroup.POST("/:id/docs", companies.CreateCompanyDocs(s.db))
 		companyGroup.GET("/:id/docs", companies.GetCompanyDocs(s.db))
 		companyGroup.PATCH("/:id/docs/branding", companies.UpdateBrandingDoc(s.db))
