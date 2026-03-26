@@ -14,7 +14,7 @@ import (
 
 func (s *Server) setupMiddlewares() {
 	s.router.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{"*"},
+		AllowOrigins:     []string{"https://trykampai.agentcompany.cloud"},
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "*"},
 		AllowHeaders:     []string{"Authorization", "Content-Type", "*"},
 		AllowCredentials: true,
