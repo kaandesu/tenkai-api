@@ -95,6 +95,38 @@ func savePrompt(planID, prompt string) {
 	log.Printf("[frontend-agent] saved derived prompt to %s", path)
 }
 
+// injectWaitingListCode is a fallback: if the model ignored the WL instructions and WL_URL
+// is missing from the generated HTML, this injects the waiting list script and wires it to
+// the first form on the page before </body>.
+func injectWaitingListCode(html, companyID string) string {
+	if strings.Contains(html, "WL_URL") {
+		return html
+	}
+	log.Printf("[frontend-agent] WARNING: model did not include waiting list code — injecting fallback")
+	apiURL := config.APIBaseURL()
+	script := fmt.Sprintf(`<script>
+var WL_URL="%s/public/waiting-list";
+var WL_CID=%s;
+function wlSubmit(e,n,m,sEl,errEl,fEl){var b={company_id:WL_CID,email:e,source_url:window.location.href};if(n)b.name=n;if(m)b.message=m;fetch(WL_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(r.ok){fEl.style.display="none";sEl.style.display="block";}else{errEl.textContent="Something went wrong. Please try again.";errEl.style.display="block";}}).catch(function(){errEl.textContent="Something went wrong. Please try again.";errEl.style.display="block";});}
+document.addEventListener("DOMContentLoaded",function(){
+  var form=document.querySelector("form");
+  if(!form)return;
+  var emailEl=form.querySelector('input[type="email"]');
+  var nameEl=form.querySelector('input[type="text"]');
+  var sEl=document.createElement("p");sEl.textContent="You're on the list!";sEl.style.display="none";sEl.style.color="green";
+  var errEl=document.createElement("p");errEl.style.display="none";errEl.style.color="red";
+  form.after(errEl);form.after(sEl);
+  form.addEventListener("submit",function(ev){ev.preventDefault();wlSubmit(emailEl?emailEl.value:"",nameEl?nameEl.value:"","",sEl,errEl,form);});
+});
+</script>`, apiURL, companyID)
+
+	idx := strings.LastIndex(html, "</body>")
+	if idx == -1 {
+		return html + script
+	}
+	return html[:idx] + script + html[idx:]
+}
+
 // SanitizeHTML cleans up the raw HTML output:
 //  1. Strips markdown code fences if the model wrapped the output
 //  2. Unescapes literal \n sequences if the response has no real newlines
@@ -162,7 +194,7 @@ ABSOLUTE RULES — breaking any of these makes the output unusable:
 5. No external files, no CDN links, no imports — fully self-contained
 6. No <a href> links that navigate away from the page
 7. Form inputs MUST be real <input type="email">, <input type="text"> elements — never styled divs
-8. The waiting list fetch() code in the spec MUST be implemented exactly as written — same URL, same company_id`
+8. COPY THE VARIABLES WL_URL AND WL_CID AND THE ENTIRE wlSubmit FUNCTION FROM THE SPEC INTO YOUR <script> BLOCK EXACTLY AS WRITTEN — do not rename, rewrite, or omit any part. Wire it to the form submit event exactly as the spec instructs.`
 
 	const updateSystemMsg = `You are an expert frontend developer. You will receive an existing HTML page and an updated spec. Apply only what needs to change. Output the complete updated HTML and NOTHING ELSE.
 
@@ -333,6 +365,8 @@ func (e *frontendExecutor) Execute(ctx context.Context, reqCtx *a2asrv.RequestCo
 	if err != nil {
 		return err
 	}
+
+	html = injectWaitingListCode(html, companyID)
 
 	response := a2a.NewMessage(a2a.MessageRoleAgent, a2a.TextPart{Text: html})
 	return q.Write(ctx, response)
