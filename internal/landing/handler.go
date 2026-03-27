@@ -91,7 +91,7 @@ func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 			} else {
 				log.Printf("[landing] id=%d step 1/3 — calling orchestrator to build landing page plan...", lpID)
 				var orchErr error
-				plan, orchErr = a2a.CallOrchestrator(idea, brandingDoc)
+				plan, orchErr = a2a.CallOrchestrator("landing_page", idea, brandingDoc)
 				if orchErr != nil {
 					fail("orchestrator failed", orchErr)
 					return
