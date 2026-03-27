@@ -11,6 +11,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -24,6 +26,44 @@ type socialPostJSON struct {
 	Title       string `json:"title"`
 	Caption     string `json:"caption"`
 	ImagePrompt string `json:"image_prompt"`
+	SearchQuery string `json:"search_query"`
+}
+
+type pexelsResponse struct {
+	Photos []struct {
+		Src struct {
+			Large string `json:"large"`
+		} `json:"src"`
+	} `json:"photos"`
+}
+
+func pexelsSearch(query string) (string, error) {
+	apiKey := os.Getenv("PEXELS_API_KEY")
+	if apiKey == "" {
+		return "", fmt.Errorf("PEXELS_API_KEY not set")
+	}
+
+	endpoint := "https://api.pexels.com/v1/search?per_page=1&orientation=landscape&query=" + url.QueryEscape(query)
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", fmt.Errorf("build pexels request: %w", err)
+	}
+	req.Header.Set("Authorization", apiKey)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("pexels request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var result pexelsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", fmt.Errorf("decode pexels response: %w", err)
+	}
+	if len(result.Photos) == 0 {
+		return "", fmt.Errorf("pexels returned no photos for query %q", query)
+	}
+	return result.Photos[0].Src.Large, nil
 }
 
 func GenerateSocialPost(db *database.Service) gin.HandlerFunc {
@@ -180,6 +220,136 @@ func GenerateSocialPost(db *database.Service) gin.HandlerFunc {
 				return
 			}
 			log.Printf("[social] id=%d completed", postID)
+		}(post.ID, user, company, body.Platform)
+	}
+}
+
+func GenerateSocialPost2(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		_u, _ := c.Get("user")
+		user := _u.(models.User)
+
+		companyID := c.Param("id")
+		company, err := db.GetCompanyByID(companyID, user.ID)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "company not found"})
+			return
+		}
+
+		var body struct {
+			Platform string `json:"platform"`
+		}
+		_ = c.ShouldBindJSON(&body)
+		if body.Platform == "" {
+			body.Platform = "linkedin"
+		}
+
+		post := &models.SocialMediaPost{
+			UserID:    user.ID,
+			CompanyID: company.ID,
+			Platform:  body.Platform,
+			Status:    "ongoing",
+		}
+		if err := db.CreateSocialMediaPost(post); err != nil {
+			log.Printf("[social2] db error creating entry: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create social media post entry"})
+			return
+		}
+
+		log.Printf("[social2] created entry id=%d for company=%s, starting background generation", post.ID, companyID)
+		c.JSON(http.StatusAccepted, gin.H{"id": post.ID, "status": "ongoing"})
+
+		go func(postID int64, userSnapshot models.User, companySnapshot models.Company, platform string) {
+			fail := func(msg string, err error) {
+				log.Printf("[social2] id=%d error: %s: %v", postID, msg, err)
+				if dbErr := db.FinalizeSocialMediaPost(postID, "", "", "", "", "", "failed"); dbErr != nil {
+					log.Printf("[social2] id=%d failed to mark as failed: %v", postID, dbErr)
+				}
+			}
+
+			var brandingDoc, companyContext string
+			companyDoc, docErr := db.GetCompanyDoc(companyID, userSnapshot.ID)
+			if docErr == nil {
+				brandingDoc = companyDoc.BrandingDoc
+				companyContext = companyDoc.About + "\n" + companyDoc.CompanyIdea
+				log.Printf("[social2] id=%d company doc loaded (branding=%d chars, context=%d chars)", postID, len(brandingDoc), len(companyContext))
+			} else {
+				companyContext = companySnapshot.Description
+				log.Printf("[social2] id=%d no company doc found, using company description", postID)
+			}
+
+			var plan string
+			cachedPlan, planErr := db.GetAgentPlan(companyID, userSnapshot.ID, "social_media")
+			if planErr == nil {
+				log.Printf("[social2] id=%d using cached social_media plan (%d chars)", postID, len(cachedPlan.Plan))
+				plan = cachedPlan.Plan
+			} else {
+				log.Printf("[social2] id=%d calling orchestrator to build social media plan...", postID)
+				var orchErr error
+				plan, orchErr = a2a.CallOrchestrator("social_media", companyContext, brandingDoc)
+				if orchErr != nil {
+					fail("orchestrator failed", orchErr)
+					return
+				}
+				log.Printf("[social2] id=%d social media plan ready (%d chars), caching...", postID, len(plan))
+				agentPlan := &models.AgentPlan{
+					UserID:    userSnapshot.ID,
+					CompanyID: companySnapshot.ID,
+					Type:      "social_media",
+					Plan:      plan,
+				}
+				if err := db.CreateAgentPlan(agentPlan); err != nil {
+					log.Printf("[social2] id=%d warning: failed to cache plan: %v", postID, err)
+				} else {
+					log.Printf("[social2] id=%d plan created and cached (id=%d)", postID, agentPlan.ID)
+				}
+			}
+
+			planID := uuid.New().String()
+			log.Printf("[social2] id=%d calling social agent (plan_id=%s)...", postID, planID)
+			rawJSON, agentErr := a2a.CallSocialAgent(planID, plan, brandingDoc, companyID, platform)
+			if agentErr != nil {
+				fail("social agent failed", agentErr)
+				return
+			}
+			log.Printf("[social2] id=%d social agent response (%d chars): %.200s", postID, len(rawJSON), rawJSON)
+
+			rawJSON = strings.TrimSpace(rawJSON)
+			if strings.HasPrefix(rawJSON, "```") {
+				nl := strings.IndexByte(rawJSON, '\n')
+				if nl != -1 {
+					rawJSON = rawJSON[nl+1:]
+				}
+				if idx := strings.LastIndex(rawJSON, "```"); idx != -1 {
+					rawJSON = rawJSON[:idx]
+				}
+				rawJSON = strings.TrimSpace(rawJSON)
+			}
+
+			var parsed socialPostJSON
+			if err := json.Unmarshal([]byte(rawJSON), &parsed); err != nil {
+				fail(fmt.Sprintf("failed to parse agent JSON response: %s", rawJSON), err)
+				return
+			}
+
+			searchQuery := parsed.SearchQuery
+			if searchQuery == "" {
+				searchQuery = parsed.Title
+			}
+			log.Printf("[social2] id=%d searching Pexels for %q", postID, searchQuery)
+
+			imageURL, pexErr := pexelsSearch(searchQuery)
+			if pexErr != nil {
+				fail("pexels search failed", pexErr)
+				return
+			}
+			log.Printf("[social2] id=%d Pexels image URL: %.100s", postID, imageURL)
+
+			if dbErr := db.FinalizeSocialMediaPost(postID, parsed.Title, parsed.Caption, parsed.ImagePrompt, imageURL, "", "completed"); dbErr != nil {
+				fail("failed to finalize post", dbErr)
+				return
+			}
+			log.Printf("[social2] id=%d completed (pexels)", postID)
 		}(post.ID, user, company, body.Platform)
 	}
 }

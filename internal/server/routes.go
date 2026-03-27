@@ -83,6 +83,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.PATCH("/:id/docs/preference", companies.UpdatePreferenceDoc(s.db))
 		companyGroup.GET("/:id/waiting-list", waitinglist.List(s.db))
 		companyGroup.POST("/:id/social-media/generate", social.GenerateSocialPost(s.db))
+		companyGroup.POST("/:id/social-media/generate2", social.GenerateSocialPost2(s.db))
 		companyGroup.GET("/:id/social-media", social.ListSocialPosts(s.db))
 		companyGroup.GET("/:id/social-media/:postId", social.GetSocialPost(s.db))
 	}

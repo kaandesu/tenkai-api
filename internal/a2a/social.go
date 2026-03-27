@@ -125,12 +125,14 @@ Your job is to generate ONE LinkedIn post based on the strategy. Output ONLY a J
 {
   "title": "short headline for the post (max 10 words)",
   "caption": "full LinkedIn post paragraph (2-4 sentences, building-in-public tone, authentic and specific about the product stage)",
-  "image_prompt": "DALL-E prompt: describe a clean, professional image to accompany this post (product screenshot mockup, progress chart, or workspace scene) in the brand's visual style"
+  "image_prompt": "DALL-E prompt: describe a clean, professional image to accompany this post (product screenshot mockup, progress chart, or workspace scene) in the brand's visual style",
+  "search_query": "2-4 keywords for a stock photo search (e.g. 'startup team laptop', 'coding workspace night', 'product launch celebration')"
 }
 
 Rules:
 - caption must feel authentic, not corporate — share real progress, real learnings
 - image_prompt must describe visuals specifically (colors, mood, composition, style)
+- search_query must be short, concrete nouns good for finding a real stock photo
 - Output ONLY the raw JSON object — no markdown code fences, no text before or after`).
 		WithModel("gpt-4.1-mini")
 
