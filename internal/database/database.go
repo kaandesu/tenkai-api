@@ -128,11 +128,11 @@ func (s *Service) DeleteCompany(id string, userID int64) error {
 }
 
 func (s *Service) SeedCompanyAgents(companyID, userID int64) error {
-	predefined := []struct{ name, title string }{
-		{"Developer Agent", "Software Developer"},
-		{"Market Research Agent", "Market Research Analyst"},
-		{"Marketing Agent", "Marketing Specialist"},
-		{"CEO Assistant", "Executive Assistant"},
+	predefined := []struct{ name, title, status string }{
+		{"Developer Agent", "Software Developer", "sleeping"},
+		{"Market Research Agent", "Market Research Analyst", "demo"},
+		{"Marketing Agent", "Marketing Specialist", "demo"},
+		{"CEO Assistant", "Executive Assistant", "active"},
 	}
 	for _, p := range predefined {
 		agent := models.CompanyAgent{
@@ -140,7 +140,7 @@ func (s *Service) SeedCompanyAgents(companyID, userID int64) error {
 			CompanyID: companyID,
 			Name:      p.name,
 			Title:     p.title,
-			Status:    "sleeping",
+			Status:    p.status,
 		}
 		if err := s.DB.Create(&agent).Error; err != nil {
 			return err
