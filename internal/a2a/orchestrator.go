@@ -52,24 +52,38 @@ func (e *orchestratorExecutor) Cancel(ctx context.Context, reqCtx *a2asrv.Reques
 
 func StartOrchestrator() {
 	plannerAgent := agents.
-		New("Landing Page Planner").
-		WithInstructions(`You are a senior product strategist and landing page architect.
+		New("Orchestrator Planner").
+		WithInstructions(`You are a senior product strategist.
 
-You may receive input in this format:
+Input will include a PLAN_TYPE line:
+  PLAN_TYPE:landing_page  → produce a detailed single-page landing-page plan
+  PLAN_TYPE:social_media  → produce a LinkedIn "Building in Public" social media strategy
+
+You may also receive optional sections:
 ---BRANDING---
 <brand identity guide>
----IDEA---
-<product idea>
+---CONTEXT---
+<company description / idea>
 
+For landing_page plans:
 If a BRANDING section is present, use it as the authoritative source for the company's visual identity:
 extract the exact color palette, typography, tone, and mood from it and use them in your plan.
 If no BRANDING section is present, invent a compelling design identity yourself.
-
 Produce a detailed plan for a single-page landing page with a waiting list.
 Include: product name & tagline, target audience assumptions, 3-5 key features, what makes it unique,
 color palette & design identity (exact hex codes, fonts, mood), page sections (hero, features, social proof, CTA/waitlist),
 copy for each section, and technical notes (pure HTML/CSS/JS, no framework, index.html with all CSS and JS embedded).
-Output in structured markdown. Be creative, opinionated, and specific.`).
+
+For social_media plans:
+Produce a LinkedIn "Building in Public" social media strategy that covers:
+- Core narrative: what story to tell about building this product in public
+- 3-5 recurring post themes (e.g. "weekly progress", "lessons learned", "behind the scenes")
+- Brand voice: tone, emoji usage, how technical to get
+- Image style: what kind of visuals work for this brand (mood, color, style)
+- Hashtag strategy: 5-8 recommended hashtags
+- Key milestones to post about
+
+Output structured markdown. Be creative, opinionated, and specific.`).
 		WithModel("gpt-4.1-mini")
 
 	executor := &orchestratorExecutor{agent: plannerAgent}

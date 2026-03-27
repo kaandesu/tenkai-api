@@ -12,7 +12,7 @@ import (
 	"github.com/a2aproject/a2a-go/a2aclient/agentcard"
 )
 
-func CallOrchestrator(idea, brandingDoc string) (string, error) {
+func CallOrchestrator(planType, idea, brandingDoc string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
@@ -29,18 +29,62 @@ func CallOrchestrator(idea, brandingDoc string) (string, error) {
 		return "", fmt.Errorf("create orchestrator client: %w", err)
 	}
 
-	input := idea
+	var input string
 	if brandingDoc != "" {
-		input = fmt.Sprintf("---BRANDING---\n%s\n---IDEA---\n%s", brandingDoc, idea)
-		log.Printf("[a2a] sending idea + branding doc (%d chars) to orchestrator", len(input))
+		input = fmt.Sprintf("PLAN_TYPE:%s\n---BRANDING---\n%s\n---CONTEXT---\n%s", planType, brandingDoc, idea)
+		log.Printf("[a2a] sending plan_type=%s + branding doc (%d chars) to orchestrator", planType, len(input))
 	} else {
-		log.Printf("[a2a] sending idea only (no branding doc) to orchestrator")
+		input = fmt.Sprintf("PLAN_TYPE:%s\n---CONTEXT---\n%s", planType, idea)
+		log.Printf("[a2a] sending plan_type=%s + context only to orchestrator", planType)
 	}
 
 	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: input})
 	resp, err := client.SendMessage(ctx, &a2a.MessageSendParams{Message: msg})
 	if err != nil {
 		return "", fmt.Errorf("send message to orchestrator: %w", err)
+	}
+
+	switch v := resp.(type) {
+	case *a2a.Message:
+		if len(v.Parts) > 0 {
+			if tp, ok := v.Parts[0].(a2a.TextPart); ok {
+				return tp.Text, nil
+			}
+		}
+	}
+	return fmt.Sprintf("%+v", resp), nil
+}
+
+func CallSocialAgent(planID, plan, brandingDoc, companyID, platform string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", SocialAgentPort)
+	log.Printf("[a2a] resolving social agent card at %s", baseURL)
+
+	card, err := agentcard.DefaultResolver.Resolve(ctx, baseURL)
+	if err != nil {
+		return "", fmt.Errorf("resolve social agent card: %w", err)
+	}
+
+	httpClient := &http.Client{Timeout: 10 * time.Minute}
+	client, err := a2aclient.NewFromCard(ctx, card, a2aclient.WithJSONRPCTransport(httpClient))
+	if err != nil {
+		return "", fmt.Errorf("create social agent client: %w", err)
+	}
+
+	var input string
+	if brandingDoc != "" {
+		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\nPLATFORM:%s\n---BRANDING---\n%s\n---PLAN---\n%s", planID, companyID, platform, brandingDoc, plan)
+	} else {
+		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\nPLATFORM:%s\n---PLAN---\n%s", planID, companyID, platform, plan)
+	}
+	log.Printf("[a2a] sending social post request (plan_id=%s, company_id=%s, platform=%s, %d chars total)", planID, companyID, platform, len(input))
+
+	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: input})
+	resp, err := client.SendMessage(ctx, &a2a.MessageSendParams{Message: msg})
+	if err != nil {
+		return "", fmt.Errorf("send message to social agent: %w", err)
 	}
 
 	switch v := resp.(type) {

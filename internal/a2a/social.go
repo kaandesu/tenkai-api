@@ -1,0 +1,173 @@
+package a2a
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+
+	"github.com/a2aproject/a2a-go/a2a"
+	"github.com/a2aproject/a2a-go/a2asrv"
+	"github.com/a2aproject/a2a-go/a2asrv/eventqueue"
+	"github.com/nlpodyssey/openai-agents-go/agents"
+)
+
+const SocialAgentPort = 9093
+
+type socialExecutor struct {
+	agent *agents.Agent
+}
+
+var _ a2asrv.AgentExecutor = (*socialExecutor)(nil)
+
+func parseSocialMessage(raw string) (planID, companyID, platform, brandingDoc, plan string) {
+	if strings.HasPrefix(raw, "PLAN_ID:") {
+		nl := strings.IndexByte(raw, '\n')
+		if nl == -1 {
+			return strings.TrimPrefix(raw, "PLAN_ID:"), "", "", "", ""
+		}
+		planID = strings.TrimSpace(raw[len("PLAN_ID:"):nl])
+		raw = raw[nl+1:]
+	}
+
+	if strings.HasPrefix(raw, "COMPANY_ID:") {
+		nl := strings.IndexByte(raw, '\n')
+		if nl == -1 {
+			companyID = strings.TrimSpace(strings.TrimPrefix(raw, "COMPANY_ID:"))
+			raw = ""
+		} else {
+			companyID = strings.TrimSpace(raw[len("COMPANY_ID:"):nl])
+			raw = raw[nl+1:]
+		}
+	}
+
+	if strings.HasPrefix(raw, "PLATFORM:") {
+		nl := strings.IndexByte(raw, '\n')
+		if nl == -1 {
+			platform = strings.TrimSpace(strings.TrimPrefix(raw, "PLATFORM:"))
+			raw = ""
+		} else {
+			platform = strings.TrimSpace(raw[len("PLATFORM:"):nl])
+			raw = raw[nl+1:]
+		}
+	}
+
+	const brandingStart = "---BRANDING---\n"
+	const planSep = "\n---PLAN---\n"
+	if idx := strings.Index(raw, brandingStart); idx != -1 {
+		rest := raw[idx+len(brandingStart):]
+		if pidx := strings.Index(rest, planSep); pidx != -1 {
+			brandingDoc = strings.TrimSpace(rest[:pidx])
+			plan = strings.TrimSpace(rest[pidx+len(planSep):])
+		} else {
+			brandingDoc = strings.TrimSpace(rest)
+		}
+	} else if idx := strings.Index(raw, "---PLAN---\n"); idx != -1 {
+		plan = strings.TrimSpace(raw[idx+len("---PLAN---\n"):])
+	} else {
+		plan = strings.TrimSpace(raw)
+	}
+
+	return
+}
+
+func (e *socialExecutor) Execute(ctx context.Context, reqCtx *a2asrv.RequestContext, q eventqueue.Queue) error {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[social-agent] panic in Execute: %v", r)
+		}
+	}()
+
+	raw := reqCtx.Message.Parts[0].(a2a.TextPart).Text
+	planID, companyID, platform, brandingDoc, plan := parseSocialMessage(raw)
+	log.Printf("[social-agent] received request (plan_id=%q, company_id=%q, platform=%q, branding=%d chars, plan=%d chars)",
+		planID, companyID, platform, len(brandingDoc), len(plan))
+
+	agentInput := fmt.Sprintf("PLATFORM: %s\n\n", platform)
+	if brandingDoc != "" {
+		agentInput += fmt.Sprintf("---BRANDING---\n%s\n\n", brandingDoc)
+	}
+	agentInput += fmt.Sprintf("---SOCIAL MEDIA STRATEGY---\n%s", plan)
+
+	result, err := agents.Run(ctx, e.agent, agentInput)
+	if err != nil {
+		log.Printf("[social-agent] agents.Run error: %v", err)
+		return fmt.Errorf("social agent run failed: %w", err)
+	}
+
+	text, ok := result.FinalOutput.(string)
+	if !ok {
+		return fmt.Errorf("unexpected FinalOutput type %T", result.FinalOutput)
+	}
+
+	text = strings.TrimSpace(text)
+	log.Printf("[social-agent] post JSON generated (%d chars)", len(text))
+
+	response := a2a.NewMessage(a2a.MessageRoleAgent, a2a.TextPart{Text: text})
+	return q.Write(ctx, response)
+}
+
+func (e *socialExecutor) Cancel(ctx context.Context, reqCtx *a2asrv.RequestContext, q eventqueue.Queue) error {
+	return nil
+}
+
+func StartSocialAgent() {
+	socialAgent := agents.
+		New("Social Media Agent").
+		WithInstructions(`You are a social media copywriter specializing in LinkedIn "Building in Public" content.
+
+You receive a social media strategy plan and optionally a BRANDING section and PLATFORM.
+
+Your job is to generate ONE LinkedIn post based on the strategy. Output ONLY a JSON object with no markdown fences, no preamble, no explanation:
+
+{
+  "title": "short headline for the post (max 10 words)",
+  "caption": "full LinkedIn post paragraph (2-4 sentences, building-in-public tone, authentic and specific about the product stage)",
+  "image_prompt": "DALL-E prompt: describe a clean, professional image to accompany this post (product screenshot mockup, progress chart, or workspace scene) in the brand's visual style"
+}
+
+Rules:
+- caption must feel authentic, not corporate — share real progress, real learnings
+- image_prompt must describe visuals specifically (colors, mood, composition, style)
+- Output ONLY the raw JSON object — no markdown code fences, no text before or after`).
+		WithModel("gpt-4.1-mini")
+
+	executor := &socialExecutor{agent: socialAgent}
+
+	agentCard := &a2a.AgentCard{
+		Name:               "Social Media Agent",
+		Description:        "Generates LinkedIn Building in Public posts from a social media strategy",
+		URL:                fmt.Sprintf("http://127.0.0.1:%d/invoke", SocialAgentPort),
+		PreferredTransport: a2a.TransportProtocolJSONRPC,
+		DefaultInputModes:  []string{"text"},
+		DefaultOutputModes: []string{"text"},
+		Capabilities:       a2a.AgentCapabilities{Streaming: true},
+		Skills: []a2a.AgentSkill{
+			{
+				ID:          "generate_social_post",
+				Name:        "Generate Social Post",
+				Description: "Generates a LinkedIn post caption, title, and DALL-E image prompt from a social media strategy",
+				Tags:        []string{"social media", "linkedin", "building in public"},
+				Examples:    []string{"Generate a weekly progress post for our AI productivity app"},
+			},
+		},
+	}
+
+	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", SocialAgentPort))
+	if err != nil {
+		log.Fatalf("[social-agent] Failed to bind to port: %v", err)
+	}
+	log.Printf("[social-agent] Starting on 127.0.0.1:%d", SocialAgentPort)
+
+	requestHandler := a2asrv.NewHandler(executor, a2asrv.WithExtendedAgentCard(agentCard))
+
+	mux := http.NewServeMux()
+	mux.Handle("/invoke", a2asrv.NewJSONRPCHandler(requestHandler))
+	mux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(agentCard))
+
+	if err := http.Serve(listener, mux); err != nil {
+		log.Printf("[social-agent] Server stopped: %v", err)
+	}
+}
