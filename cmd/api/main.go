@@ -34,9 +34,11 @@ func main() {
 
 	go a2a.StartOrchestrator()
 	go a2a.StartFrontendAgent()
+	go a2a.StartSocialAgent()
 
 	waitForPort(a2a.OrchestratorPort)
 	waitForPort(a2a.FrontendAgentPort)
+	waitForPort(a2a.SocialAgentPort)
 
 	s := server.NewServer()
 	srv := &http.Server{
