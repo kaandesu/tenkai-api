@@ -132,6 +132,7 @@ func (s *Service) SeedCompanyAgents(companyID, userID int64) error {
 		{"Developer Agent", "Software Developer", "sleeping"},
 		{"Market Research Agent", "Market Research Analyst", "demo"},
 		{"Marketing Agent", "Marketing Specialist", "demo"},
+		{"Social Media Agent", "Social Media Manager", "sleeping"},
 		{"CEO Assistant", "Executive Assistant", "active"},
 	}
 	for _, p := range predefined {
@@ -291,4 +292,35 @@ func (s *Service) GetAgentPlan(companyID string, userID int64, planType string) 
 
 func (s *Service) CreateAgentPlan(plan *models.AgentPlan) error {
 	return s.DB.Create(plan).Error
+}
+
+func (s *Service) CreateSocialMediaPost(post *models.SocialMediaPost) error {
+	return s.DB.Create(post).Error
+}
+
+func (s *Service) FinalizeSocialMediaPost(id int64, title, caption, imagePrompt, imageURL, imageBase64, status string) error {
+	return s.DB.Model(&models.SocialMediaPost{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"title":        title,
+			"caption":      caption,
+			"image_prompt": imagePrompt,
+			"image_url":    imageURL,
+			"image_base64": imageBase64,
+			"status":       status,
+		}).Error
+}
+
+func (s *Service) GetSocialMediaPostsByCompany(companyID string, userID int64) ([]models.SocialMediaPost, error) {
+	var posts []models.SocialMediaPost
+	err := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID).
+		Order("created_at DESC").
+		Find(&posts).Error
+	return posts, err
+}
+
+func (s *Service) GetSocialMediaPostByID(postID, companyID string, userID int64) (models.SocialMediaPost, error) {
+	var post models.SocialMediaPost
+	err := s.DB.Where("id = ? AND company_id = ? AND user_id = ?", postID, companyID, userID).First(&post).Error
+	return post, err
 }
