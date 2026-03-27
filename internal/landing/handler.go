@@ -49,81 +49,94 @@ func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 			return
 		}
 
-		log.Printf("[landing] generating for company=%s idea=%q", companyID, body.Idea)
-
-		var brandingDoc, designDoc string
-		companyDoc, docErr := db.GetCompanyDoc(companyID, user.ID)
-		if docErr == nil {
-			brandingDoc = companyDoc.BrandingDoc
-			designDoc = companyDoc.DesignDoc
-			log.Printf("[landing] company doc loaded (branding=%d chars, design=%d chars)", len(brandingDoc), len(designDoc))
-		} else {
-			log.Printf("[landing] no company doc found, proceeding without branding/design context")
-		}
-
-		var plan string
-		cachedPlan, planErr := db.GetAgentPlan(companyID, user.ID, "landing_page")
-		if planErr == nil {
-			log.Printf("[landing] step 1/3 — using cached plan (%d chars)", len(cachedPlan.Plan))
-			plan = cachedPlan.Plan
-		} else {
-			log.Printf("[landing] step 1/3 — calling orchestrator to build landing page plan...")
-			plan, err = a2a.CallOrchestrator(body.Idea, brandingDoc)
-			if err != nil {
-				log.Printf("[landing] orchestrator error: %v", err)
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "orchestrator failed"})
-				return
-			}
-			log.Printf("[landing] step 1/3 done — plan ready (%d chars), caching...", len(plan))
-			agentPlan := &models.AgentPlan{
-				UserID:    user.ID,
-				CompanyID: company.ID,
-				Type:      "landing_page",
-				Plan:      plan,
-			}
-			if err := db.CreateAgentPlan(agentPlan); err != nil {
-				log.Printf("[landing] warning: failed to cache plan: %v", err)
-			} else {
-				log.Printf("[landing] plan created and cached (id=%d)", agentPlan.ID)
-			}
-		}
-
-		var existingHTML string
-		if latestLP, lpErr := db.GetLatestLandingPageByCompany(companyID, user.ID); lpErr == nil {
-			existingHTML = latestLP.HTML
-			log.Printf("[landing] existing HTML found (%d bytes), entering update mode", len(existingHTML))
-		} else {
-			log.Printf("[landing] no existing HTML, creating from scratch")
-		}
-
-		planID := uuid.New().String()
-		log.Printf("[landing] step 2/3 — calling frontend agent to generate HTML (plan_id=%s)...", planID)
-		html, err := a2a.CallFrontendAgent(planID, plan, designDoc, existingHTML, companyID)
-		if err != nil {
-			log.Printf("[landing] frontend agent error: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "frontend agent failed"})
-			return
-		}
-		log.Printf("[landing] step 2/3 done — HTML received (%d bytes)", len(html))
-
-		html = a2a.SanitizeHTML(html)
-		html = a2a.MinifyHTML(html)
-		log.Printf("[landing] step 3/3 — saving to database (%d bytes after minify)...", len(html))
-
 		lp := &models.LandingPage{
 			UserID:    user.ID,
 			CompanyID: company.ID,
-			HTML:      html,
+			HTML:      "",
+			Status:    "ongoing",
 			Slug:      generateSlug(company.Name),
 		}
 		if err := db.CreateLandingPage(lp); err != nil {
-			log.Printf("[landing] db error: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save landing page"})
+			log.Printf("[landing] db error creating entry: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create landing page entry"})
 			return
 		}
-		log.Printf("[landing] step 3/3 done — landing page saved (id=%d)", lp.ID)
 
-		c.JSON(http.StatusCreated, gin.H{"id": lp.ID, "html": lp.HTML})
+		log.Printf("[landing] created entry id=%d for company=%s, starting background generation", lp.ID, companyID)
+		c.JSON(http.StatusAccepted, gin.H{"id": lp.ID, "status": "ongoing"})
+
+		go func(lpID int64, userSnapshot models.User, companySnapshot models.Company, idea string) {
+			fail := func(msg string, err error) {
+				log.Printf("[landing] id=%d error: %s: %v", lpID, msg, err)
+				if dbErr := db.FinalizeLandingPage(lpID, "", "failed"); dbErr != nil {
+					log.Printf("[landing] id=%d failed to mark as failed: %v", lpID, dbErr)
+				}
+			}
+
+			var brandingDoc, designDoc string
+			companyDoc, docErr := db.GetCompanyDoc(companyID, userSnapshot.ID)
+			if docErr == nil {
+				brandingDoc = companyDoc.BrandingDoc
+				designDoc = companyDoc.DesignDoc
+				log.Printf("[landing] id=%d company doc loaded (branding=%d chars, design=%d chars)", lpID, len(brandingDoc), len(designDoc))
+			} else {
+				log.Printf("[landing] id=%d no company doc found, proceeding without branding/design context", lpID)
+			}
+
+			var plan string
+			cachedPlan, planErr := db.GetAgentPlan(companyID, userSnapshot.ID, "landing_page")
+			if planErr == nil {
+				log.Printf("[landing] id=%d step 1/3 — using cached plan (%d chars)", lpID, len(cachedPlan.Plan))
+				plan = cachedPlan.Plan
+			} else {
+				log.Printf("[landing] id=%d step 1/3 — calling orchestrator to build landing page plan...", lpID)
+				var orchErr error
+				plan, orchErr = a2a.CallOrchestrator(idea, brandingDoc)
+				if orchErr != nil {
+					fail("orchestrator failed", orchErr)
+					return
+				}
+				log.Printf("[landing] id=%d step 1/3 done — plan ready (%d chars), caching...", lpID, len(plan))
+				agentPlan := &models.AgentPlan{
+					UserID:    userSnapshot.ID,
+					CompanyID: companySnapshot.ID,
+					Type:      "landing_page",
+					Plan:      plan,
+				}
+				if err := db.CreateAgentPlan(agentPlan); err != nil {
+					log.Printf("[landing] id=%d warning: failed to cache plan: %v", lpID, err)
+				} else {
+					log.Printf("[landing] id=%d plan created and cached (id=%d)", lpID, agentPlan.ID)
+				}
+			}
+
+			var existingHTML string
+			if latestLP, lpErr := db.GetLatestLandingPageByCompany(companyID, userSnapshot.ID); lpErr == nil {
+				existingHTML = latestLP.HTML
+				log.Printf("[landing] id=%d existing HTML found (%d bytes), entering update mode", lpID, len(existingHTML))
+			} else {
+				log.Printf("[landing] id=%d no existing HTML, creating from scratch", lpID)
+			}
+
+			planID := uuid.New().String()
+			log.Printf("[landing] id=%d step 2/3 — calling frontend agent to generate HTML (plan_id=%s)...", lpID, planID)
+			html, agentErr := a2a.CallFrontendAgent(planID, plan, designDoc, existingHTML, companyID)
+			if agentErr != nil {
+				fail("frontend agent failed", agentErr)
+				return
+			}
+			log.Printf("[landing] id=%d step 2/3 done — HTML received (%d bytes)", lpID, len(html))
+
+			html = a2a.SanitizeHTML(html)
+			html = a2a.MinifyHTML(html)
+			log.Printf("[landing] id=%d step 3/3 — finalizing (%d bytes after minify)...", lpID, len(html))
+
+			if dbErr := db.FinalizeLandingPage(lpID, html, "completed"); dbErr != nil {
+				fail("failed to finalize landing page", dbErr)
+				return
+			}
+			log.Printf("[landing] id=%d step 3/3 done — landing page completed", lpID)
+		}(lp.ID, user, company, body.Idea)
 	}
 }
 

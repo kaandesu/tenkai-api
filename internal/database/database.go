@@ -213,7 +213,7 @@ func (s *Service) CreateLandingPage(lp *models.LandingPage) error {
 
 func (s *Service) GetLatestLandingPageByCompany(companyID string, userID int64) (models.LandingPage, error) {
 	var lp models.LandingPage
-	err := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID).
+	err := s.DB.Where("company_id = ? AND user_id = ? AND status = 'completed'", companyID, userID).
 		Order("created_at DESC").
 		First(&lp).Error
 	return lp, err
@@ -222,11 +222,17 @@ func (s *Service) GetLatestLandingPageByCompany(companyID string, userID int64) 
 func (s *Service) GetLandingPagesByCompany(companyID string, userID int64) ([]models.LandingPageEntry, error) {
 	var entries []models.LandingPageEntry
 	err := s.DB.Model(&models.LandingPage{}).
-		Select("id, created_at, html, published, slug, published_at").
+		Select("id, created_at, html, status, published, slug, published_at").
 		Where("company_id = ? AND user_id = ?", companyID, userID).
 		Order("created_at DESC").
 		Find(&entries).Error
 	return entries, err
+}
+
+func (s *Service) FinalizeLandingPage(id int64, html, status string) error {
+	return s.DB.Model(&models.LandingPage{}).
+		Where("id = ?", id).
+		Updates(map[string]any{"html": html, "status": status}).Error
 }
 
 func (s *Service) GetLandingPageBySlug(slug string) (models.LandingPage, error) {
