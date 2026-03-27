@@ -5,6 +5,7 @@ import (
 	"founders-toolkit-api/internal/auth"
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/landing"
+	"founders-toolkit-api/internal/social"
 	"founders-toolkit-api/internal/waitinglist"
 	"net/http"
 
@@ -81,5 +82,8 @@ func (s *Server) registerRoutes() {
 		companyGroup.PATCH("/:id/docs/design", companies.UpdateDesignDoc(s.db))
 		companyGroup.PATCH("/:id/docs/preference", companies.UpdatePreferenceDoc(s.db))
 		companyGroup.GET("/:id/waiting-list", waitinglist.List(s.db))
+		companyGroup.POST("/:id/social-media/generate", social.GenerateSocialPost(s.db))
+		companyGroup.GET("/:id/social-media", social.ListSocialPosts(s.db))
+		companyGroup.GET("/:id/social-media/:postId", social.GetSocialPost(s.db))
 	}
 }
