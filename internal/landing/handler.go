@@ -10,13 +10,22 @@ import (
 	"founders-toolkit-api/models"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+func devLog(format string, args ...any) {
+	if os.Getenv("APP_ENV") == "development" {
+		log.Printf("[DEV] "+format, args...)
+	}
+}
 
 func generateSlug(companyName string) string {
 	re := regexp.MustCompile(`[^a-z0-9]+`)
@@ -27,6 +36,21 @@ func generateSlug(companyName string) string {
 	b := make([]byte, 3)
 	rand.Read(b)
 	return fmt.Sprintf("%s-%s", base, hex.EncodeToString(b))
+}
+
+func writeDebugLog(lpID int64, debugInfo string) {
+	timestamp := time.Now().Format("20060102_150405")
+	debugDir := filepath.Join("debug", timestamp)
+	if err := os.MkdirAll(debugDir, 0755); err != nil {
+		log.Printf("[landing] id=%d failed to create debug dir: %v", lpID, err)
+		return
+	}
+	logFile := filepath.Join(debugDir, fmt.Sprintf("landing_page_%d.log", lpID))
+	if err := os.WriteFile(logFile, []byte(debugInfo), 0644); err != nil {
+		log.Printf("[landing] id=%d failed to write debug log: %v", lpID, err)
+		return
+	}
+	log.Printf("[landing] id=%d debug log written to %s", lpID, logFile)
 }
 
 func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
@@ -73,6 +97,13 @@ func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 				}
 			}
 
+			var debugLog strings.Builder
+			debugLog.WriteString(fmt.Sprintf("======== LANDING PAGE GENERATION DEBUG LOG ========\n"))
+			debugLog.WriteString(fmt.Sprintf("Landing Page ID: %d\n", lpID))
+			debugLog.WriteString(fmt.Sprintf("Company ID: %s\n", companyID))
+			debugLog.WriteString(fmt.Sprintf("User ID: %d\n", userSnapshot.ID))
+			debugLog.WriteString(fmt.Sprintf("Timestamp: %s\n\n", time.Now().Format(time.RFC3339)))
+
 			var brandingDoc, designDoc string
 			companyDoc, docErr := db.GetCompanyDoc(companyID, userSnapshot.ID)
 			if docErr == nil {
@@ -83,11 +114,27 @@ func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 				log.Printf("[landing] id=%d no company doc found, proceeding without branding/design context", lpID)
 			}
 
+			// FIXME: i dont use the design doc here
+			designDoc = "\n===DESIGN DOC DOESNT EXIST, REFER TO BRANDING IF YOU NEED ===\n"
+
+			debugLog.WriteString("======== IDEA FROM REQUEST ========\n")
+			debugLog.WriteString(idea)
+			debugLog.WriteString("\n======== END IDEA ========\n\n")
+
+			if brandingDoc != "" {
+				debugLog.WriteString("======== BRANDING DOC ========\n")
+				debugLog.WriteString(brandingDoc)
+				debugLog.WriteString("\n======== END BRANDING DOC ========\n\n")
+			}
+
 			var plan string
 			cachedPlan, planErr := db.GetAgentPlan(companyID, userSnapshot.ID, "landing_page")
 			if planErr == nil {
 				log.Printf("[landing] id=%d step 1/3 — using cached plan (%d chars)", lpID, len(cachedPlan.Plan))
 				plan = cachedPlan.Plan
+				debugLog.WriteString("======== CACHED ORCHESTRATOR PLAN ========\n")
+				debugLog.WriteString(plan)
+				debugLog.WriteString("\n======== END PLAN ========\n\n")
 			} else {
 				log.Printf("[landing] id=%d step 1/3 — calling orchestrator to build landing page plan...", lpID)
 				var orchErr error
@@ -97,6 +144,9 @@ func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 					return
 				}
 				log.Printf("[landing] id=%d step 1/3 done — plan ready (%d chars), caching...", lpID, len(plan))
+				debugLog.WriteString("======== ORCHESTRATOR PLAN ========\n")
+				debugLog.WriteString(plan)
+				debugLog.WriteString("\n======== END PLAN ========\n\n")
 				agentPlan := &models.AgentPlan{
 					UserID:    userSnapshot.ID,
 					CompanyID: companySnapshot.ID,
@@ -110,12 +160,39 @@ func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 				}
 			}
 
+			if designDoc != "" {
+				debugLog.WriteString("======== DESIGN DOC ========\n")
+				debugLog.WriteString(designDoc)
+				debugLog.WriteString("\n======== END DESIGN DOC ========\n\n")
+			}
+
+			// Fetch system prompt from database
+			systemPrompt, promptErr := db.GetLatestAgentPrompt("landing_page")
+			if promptErr != nil {
+				log.Printf("[landing] id=%d warning: could not fetch system prompt: %v", lpID, promptErr)
+				debugLog.WriteString("======== SYSTEM PROMPT (ERROR) ========\n")
+				debugLog.WriteString(fmt.Sprintf("Failed to fetch: %v\n", promptErr))
+				debugLog.WriteString("======== END SYSTEM PROMPT ========\n\n")
+			} else {
+				debugLog.WriteString("======== SYSTEM PROMPT (FROM DATABASE) ========\n")
+				debugLog.WriteString(fmt.Sprintf("Prompt ID: %d\n", systemPrompt.ID))
+				debugLog.WriteString(fmt.Sprintf("Type: %s\n", systemPrompt.Type))
+				debugLog.WriteString(fmt.Sprintf("Version: %d\n", systemPrompt.Version))
+				debugLog.WriteString(fmt.Sprintf("Created At: %s\n\n", systemPrompt.CreatedAt.Format(time.RFC3339)))
+				debugLog.WriteString(systemPrompt.Prompt)
+				debugLog.WriteString("\n======== END SYSTEM PROMPT ========\n\n")
+			}
+
 			var existingHTML string
 			if latestLP, lpErr := db.GetLatestLandingPageByCompany(companyID, userSnapshot.ID); lpErr == nil {
 				existingHTML = latestLP.HTML
 				log.Printf("[landing] id=%d existing HTML found (%d bytes), entering update mode", lpID, len(existingHTML))
+				debugLog.WriteString(fmt.Sprintf("======== EXISTING HTML (%d bytes) ========\n", len(existingHTML)))
+				debugLog.WriteString(existingHTML)
+				debugLog.WriteString("\n======== END EXISTING HTML ========\n\n")
 			} else {
 				log.Printf("[landing] id=%d no existing HTML, creating from scratch", lpID)
+				debugLog.WriteString("======== EXISTING HTML ========\nNone (creating from scratch)\n======== END EXISTING HTML ========\n\n")
 			}
 
 			planID := uuid.New().String()
@@ -127,15 +204,31 @@ func GenerateLandingPage(db *database.Service) gin.HandlerFunc {
 			}
 			log.Printf("[landing] id=%d step 2/3 done — HTML received (%d bytes)", lpID, len(html))
 
+			debugLog.WriteString(fmt.Sprintf("======== RAW HTML FROM FRONTEND AGENT (%d bytes) ========\n", len(html)))
+			debugLog.WriteString(html)
+			debugLog.WriteString("\n======== END RAW HTML ========\n\n")
+
 			html = a2a.SanitizeHTML(html)
+			debugLog.WriteString(fmt.Sprintf("======== SANITIZED HTML (%d bytes) ========\n", len(html)))
+			debugLog.WriteString(html)
+			debugLog.WriteString("\n======== END SANITIZED HTML ========\n\n")
+
 			html = a2a.MinifyHTML(html)
 			log.Printf("[landing] id=%d step 3/3 — finalizing (%d bytes after minify)...", lpID, len(html))
+
+			debugLog.WriteString(fmt.Sprintf("======== MINIFIED HTML (%d bytes) ========\n", len(html)))
+			debugLog.WriteString(html)
+			debugLog.WriteString("\n======== END MINIFIED HTML ========\n\n")
 
 			if dbErr := db.FinalizeLandingPage(lpID, html, "completed"); dbErr != nil {
 				fail("failed to finalize landing page", dbErr)
 				return
 			}
 			log.Printf("[landing] id=%d step 3/3 done — landing page completed", lpID)
+
+			// Write debug log AFTER HTML is created
+			debugLog.WriteString("======== GENERATION COMPLETE ========\n")
+			writeDebugLog(lpID, debugLog.String())
 		}(lp.ID, user, company, body.Idea)
 	}
 }
