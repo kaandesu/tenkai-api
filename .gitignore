@@ -37,3 +37,4 @@ main
 .env.prod
 projects
 prompts
+debug
