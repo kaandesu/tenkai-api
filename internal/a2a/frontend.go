@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"founders-toolkit-api/internal/config"
+	"founders-toolkit-api/internal/database"
 	"log"
 	"net"
 	"net/http"
@@ -15,12 +16,21 @@ import (
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/a2aproject/a2a-go/a2asrv/eventqueue"
+	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/google/uuid"
 	"github.com/nlpodyssey/openai-agents-go/agents"
 	"github.com/openai/openai-go/v2"
 )
 
 const FrontendAgentPort = 9092
+
+// devLog prints only when APP_ENV=development — use for verbose pipeline dumps.
+func devLog(format string, args ...any) {
+	if os.Getenv("APP_ENV") == "development" {
+		log.Printf("[DEV] "+format, args...)
+	}
+}
 
 func promptsDir() string {
 	if d := os.Getenv("PROMPTS_DIR"); d != "" {
@@ -154,7 +164,8 @@ func SanitizeHTML(s string) string {
 
 // runOpenAI sends the prompt to gpt-4.1 and returns the generated HTML directly.
 // If existingHTML is non-empty, the model is asked to review and improve the existing page (update mode).
-func runOpenAI(ctx context.Context, htmlPrompt, existingHTML, companyID string) (string, error) {
+// systemMsg is the system message to use (fetched from the database).
+func runOpenAI(ctx context.Context, htmlPrompt, existingHTML, companyID, systemMsg string) (string, error) {
 	log.Printf("[openai] ========================================")
 	if existingHTML != "" {
 		log.Printf("[openai] update mode — existing HTML is %d bytes, will review and improve", len(existingHTML))
@@ -168,44 +179,18 @@ func runOpenAI(ctx context.Context, htmlPrompt, existingHTML, companyID string) 
 
 	client := openai.NewClient()
 
-	snippet := waitingListSnippet(companyID)
-	createSystemMsg := fmt.Sprintf(`You are an expert frontend developer. Output a complete, working HTML landing page and NOTHING ELSE.
+	// FIXME: remove this line, here to  debug
+	existingHTML = ""
 
-RULE #1 — NON-NEGOTIABLE — WAITING LIST FETCH:
-Your <script> block MUST contain this snippet VERBATIM (copy it character for character):
-%s
-Do not rewrite it. Do not move it. Do not omit it. It must be inside the <script> block before </body>.
-
-REMAINING RULES:
-2. Your response MUST begin with <!DOCTYPE html> — the very first character must be <
-3. ZERO HTML comments (<!-- -->) anywhere in the output — not a single one
-4. ZERO markdown — no backtick fences, no asterisks, no preamble text
-5. All CSS inside one <style> block, all JavaScript inside one <script> block before </body>
-6. No external files, no CDN links, no imports — fully self-contained
-7. No <a href> links that navigate away from the page
-8. Form inputs MUST be real <input type="email"> elements — never styled divs`, snippet)
-
-	updateSystemMsg := fmt.Sprintf(`You are an expert frontend developer. You will receive an existing HTML page and an updated spec. Apply only what needs to change. Output the complete updated HTML and NOTHING ELSE.
-
-RULE #1 — NON-NEGOTIABLE — WAITING LIST FETCH:
-Your <script> block MUST contain this snippet VERBATIM:
-%s
-
-REMAINING RULES:
-2. Response MUST begin with <!DOCTYPE html> — first character is <
-3. ZERO HTML comments (<!-- -->) anywhere
-4. ZERO markdown — no backtick fences, no preamble
-5. Keep all existing functionality intact`, snippet)
-
-	var systemMsg string
 	var userMsg string
 	if existingHTML != "" {
-		systemMsg = updateSystemMsg
 		userMsg = htmlPrompt + "\n\n---EXISTING_HTML---\n" + existingHTML
 	} else {
-		systemMsg = createSystemMsg
 		userMsg = htmlPrompt
 	}
+
+	devLog("======== SYSTEM MESSAGE (%d chars) ========\n%s\n======== END SYSTEM MESSAGE ========", len(systemMsg), systemMsg)
+	devLog("======== USER MESSAGE (%d chars) ========\n%s\n======== END USER MESSAGE ========", len(userMsg), userMsg)
 
 	completion, err := client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{
 		Model: "gpt-4.1",
@@ -229,10 +214,88 @@ REMAINING RULES:
 		completion.Usage.PromptTokens, completion.Usage.CompletionTokens, completion.Usage.TotalTokens)
 	log.Printf("[openai] finish reason: %s", completion.Choices[0].FinishReason)
 	log.Printf("[openai] response preview: %.200s...", raw)
+	devLog("======== RAW HTML RESPONSE (%d chars) ========\n%s\n======== END RAW HTML RESPONSE ========", len(raw), raw)
 
 	html := SanitizeHTML(raw)
 	log.Printf("[openai] sanitized HTML ready (%d bytes)", len(html))
 	log.Printf("[openai] ========================================")
+	return html, nil
+}
+
+func runClaudeAI(ctx context.Context, htmlPrompt, existingHTML, companyID, systemMsg string) (string, error) {
+	log.Printf("[claude-sonnet] ========================================")
+	if existingHTML != "" {
+		log.Printf("[claude-sonnet] update mode — existing HTML is %d bytes, will review and improve", len(existingHTML))
+	} else {
+		log.Printf("[claude-sonnet] create mode — generating HTML from scratch")
+	}
+	log.Printf("[claude-sonnet] prompt length: %d chars", len(htmlPrompt))
+	log.Printf("[claude-sonnet] prompt preview: %.200s...", htmlPrompt)
+	log.Printf("[claude-sonnet] ========================================")
+	log.Printf("[claude-sonnet] sending request to Anthropic API...")
+
+	apikey := os.Getenv("ANTHROPIC_API_KEY")
+	fmt.Println("niiiiiiiiiiiiiiiiiiice")
+	fmt.Println(apikey)
+	fmt.Println("niiiiiiiiiiiiiiiiiiice")
+	// Create Anthropic client (uses ANTHROPIC_API_KEY env var by default)
+	client := anthropic.NewClient(
+		option.WithAPIKey(os.Getenv("ANTHROPIC_API_KEY")),
+	)
+
+	// FIXME: remove this line, here to  debug
+	existingHTML = ""
+
+	var userMsg string
+	if existingHTML != "" {
+		userMsg = htmlPrompt + "\n\n---EXISTING_HTML---\n" + existingHTML
+	} else {
+		userMsg = htmlPrompt
+	}
+
+	devLog("======== SYSTEM MESSAGE (%d chars) ========\n%s\n======== END SYSTEM MESSAGE ========", len(systemMsg), systemMsg)
+	devLog("======== USER MESSAGE (%d chars) ========\n%s\n======== END USER MESSAGE ========", len(userMsg), userMsg)
+
+	response, err := client.Messages.New(ctx, anthropic.MessageNewParams{
+		Model:     anthropic.ModelClaudeHaiku4_5,
+		MaxTokens: 20000,
+		System: []anthropic.TextBlockParam{
+			{
+				Text: systemMsg,
+			},
+		},
+		Messages: []anthropic.MessageParam{
+			anthropic.NewUserMessage(anthropic.NewTextBlock(userMsg)),
+		},
+	})
+	if err != nil {
+		log.Printf("[claude-sonnet] ERROR: request failed: %v", err)
+		return "", fmt.Errorf("anthropic chat completion failed: %w", err)
+	}
+	if len(response.Content) == 0 {
+		log.Printf("[claude-sonnet] ERROR: no content returned")
+		return "", fmt.Errorf("anthropic returned no content")
+	}
+
+	// Extract text from response
+	var raw string
+	for _, block := range response.Content {
+		if textBlock, ok := block.AsAny().(anthropic.TextBlock); ok {
+			raw = textBlock.Text
+			break
+		}
+	}
+
+	log.Printf("[claude-sonnet] response received (%d chars raw)", len(raw))
+	log.Printf("[claude-sonnet] usage: prompt_tokens=%d completion_tokens=%d total=%d",
+		response.Usage.InputTokens, response.Usage.OutputTokens, response.Usage.InputTokens+response.Usage.OutputTokens)
+	log.Printf("[claude-sonnet] stop reason: %s", response.StopReason)
+	log.Printf("[claude-sonnet] response preview: %.200s...", raw)
+	devLog("======== RAW HTML RESPONSE (%d chars) ========\n%s\n======== END RAW HTML RESPONSE ========", len(raw), raw)
+
+	html := SanitizeHTML(raw)
+	log.Printf("[claude-sonnet] sanitized HTML ready (%d bytes)", len(html))
+	log.Printf("[claude-sonnet] ========================================")
 	return html, nil
 }
 
@@ -273,6 +336,7 @@ func runClaude(claudePrompt string) (string, error) {
 
 type frontendExecutor struct {
 	promptAgent *agents.Agent
+	db          *database.Service
 }
 
 var _ a2asrv.AgentExecutor = (*frontendExecutor)(nil)
@@ -319,36 +383,41 @@ func (e *frontendExecutor) Execute(ctx context.Context, reqCtx *a2asrv.RequestCo
 		}
 	}()
 
-	agentInput := plan
+	devLog("======== ORCHESTRATOR PLAN (%d chars) ========\n%s\n======== END PLAN ========", len(plan), plan)
 	if designDoc != "" {
-		agentInput = fmt.Sprintf("---DESIGN_DOC---\n%s\n---PLAN---\n%s", designDoc, plan)
-		log.Printf("[frontend-agent] injecting design doc into prompt agent input")
+		devLog("======== DESIGN DOC (%d chars) ========\n%s\n======== END DESIGN DOC ========", len(designDoc), designDoc)
 	}
 
-	log.Printf("[frontend-agent] running prompt agent (gpt-4.1-mini) to derive HTML prompt...")
-	result, err := agents.Run(ctx, e.promptAgent, agentInput)
-	if err != nil {
-		return fmt.Errorf("prompt agent failed: %w", err)
+	// Build the full prompt: waiting list rule first, then the raw orchestrator plan.
+	// If a design doc is present, append it after the plan so o3 can use exact values.
+	spec := plan
+	if designDoc != "" {
+		spec = fmt.Sprintf("%s\n\n---DESIGN DOC---\n%s", plan, designDoc)
 	}
-	claudePrompt, ok := result.FinalOutput.(string)
-	if !ok {
-		return fmt.Errorf("unexpected output type %T", result.FinalOutput)
-	}
-	log.Printf("[frontend-agent] design spec ready (%d chars)", len(claudePrompt))
-
-	// Waiting list instruction goes FIRST so the model sees it before anything else.
 	htmlPrompt := fmt.Sprintf(
-		"%sBuild a complete, production-quality single-page HTML landing page from this specification.\n\nPAGE SPECIFICATION:\n%s",
+		"%sBuild a complete, production-quality single-page HTML landing page from this plan.\n\n%s",
 		waitingListInstruction(companyID),
-		claudePrompt,
+		spec,
 	)
-	log.Printf("[frontend-agent] full HTML prompt ready (%d chars, api=%s, company_id=%s)", len(htmlPrompt), config.APIBaseURL(), companyID)
+	log.Printf("[frontend-agent] full HTML prompt ready (%d chars, company_id=%s)", len(htmlPrompt), companyID)
+	devLog("======== FULL HTML PROMPT (%d chars) ========\n%s\n======== END HTML PROMPT ========", len(htmlPrompt), htmlPrompt)
 
-	claudePrompt = htmlPrompt
+	savePrompt(planID, htmlPrompt)
 
-	savePrompt(planID, claudePrompt)
+	// Fetch the latest system prompt from the database
+	latestPrompt, err := e.db.GetLatestAgentPrompt("landing_page")
+	if err != nil {
+		log.Printf("[frontend-agent] warning: could not fetch latest system prompt: %v, using empty system message", err)
+	}
+	systemMsg := latestPrompt.Prompt
+	if systemMsg == "" {
+		log.Printf("[frontend-agent] warning: system prompt is empty, proceeding with empty system message")
+	}
 
-	html, err := runOpenAI(ctx, claudePrompt, existingHTML, companyID)
+	// Always generate from scratch — passing existing HTML caused the model to patch
+	// old ugly pages rather than build fresh from the plan.
+	// html, err := runOpenAI(ctx, htmlPrompt, "", companyID, systemMsg)
+	html, err := runClaudeAI(ctx, htmlPrompt, "", companyID, systemMsg)
 	if err != nil {
 		return err
 	}
@@ -363,32 +432,13 @@ func (e *frontendExecutor) Cancel(ctx context.Context, reqCtx *a2asrv.RequestCon
 	return nil
 }
 
-func StartFrontendAgent() {
+func StartFrontendAgent(db *database.Service) {
 	promptAgent := agents.
 		New("Frontend Design Spec Writer").
-		WithInstructions(`You are an expert frontend engineer and UI designer.
-You receive a landing page plan and optionally a DESIGN_DOC section.
+		WithInstructions(`Summarize this landing page plan in a few short sentences. Just cover: product name, what it does, and the visual vibe (colors/mood) if mentioned. Keep it brief — the HTML generator will handle the rest. If a DESIGN_DOC section is present, include the key colors and font. Output plain text only, no formatting.`).
+		WithModel("gpt-4.1-mini")
 
-Your job is to produce a rich, detailed PAGE SPECIFICATION that will be given directly to an HTML code generator.
-
-If a DESIGN_DOC section is present, extract exact colors, typography, component styles, and spacing from it.
-Those values override anything in the plan.
-
-Your specification must cover:
-- Product name and one-sentence description
-- Exact color palette: hex codes for primary, secondary, background, surface, text, accent
-- Typography: font family choices with fallback stacks, size scale, weights
-- Hero section: exact headline, subheadline, CTA button label and style
-- Every page section in order with exact copy (all text, headings, feature names, descriptions)
-- Visual treatment for each section (layout, background, imagery style, spacing feel)
-- Waiting list section: what the CTA button says, what the modal title says
-- Responsive behavior notes (how it collapses on mobile)
-- Any animations or micro-interactions (scroll reveals, hover effects, transitions)
-
-Output ONLY the specification — no preamble, no explanation, no markdown fences.`).
-		WithModel("gpt-4.1")
-
-	executor := &frontendExecutor{promptAgent: promptAgent}
+	executor := &frontendExecutor{promptAgent: promptAgent, db: db}
 
 	agentCard := &a2a.AgentCard{
 		Name:               "Frontend Agent",

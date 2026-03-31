@@ -116,6 +116,11 @@ func CallFrontendAgent(planID, plan, designDoc, existingHTML, companyID string) 
 		return "", fmt.Errorf("create frontend agent client: %w", err)
 	}
 
+	_ = existingHTML
+
+	// FIXME: cant see the existing html bro
+	existingHTML = ""
+
 	var input string
 	if designDoc != "" && existingHTML != "" {
 		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\n---DESIGN_DOC---\n%s\n---PLAN---\n%s\n---EXISTING_HTML---\n%s", planID, companyID, designDoc, plan, existingHTML)

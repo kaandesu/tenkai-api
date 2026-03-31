@@ -71,8 +71,8 @@ extract the exact color palette, typography, tone, and mood from it and use them
 If no BRANDING section is present, invent a compelling design identity yourself.
 Produce a detailed plan for a single-page landing page with a waiting list.
 Include: product name & tagline, target audience assumptions, 3-5 key features, what makes it unique,
-color palette & design identity (exact hex codes, fonts, mood), page sections (hero, features, social proof, CTA/waitlist),
-copy for each section, and technical notes (pure HTML/CSS/JS, no framework, index.html with all CSS and JS embedded).
+color palette & design identity (exact hex codes, mood), page sections (hero, features, social proof, CTA/waitlist),
+copy for each section.
 
 For social_media plans:
 Produce a LinkedIn "Building in Public" social media strategy that covers:
@@ -84,7 +84,7 @@ Produce a LinkedIn "Building in Public" social media strategy that covers:
 - Key milestones to post about
 
 Output structured markdown. Be creative, opinionated, and specific.`).
-		WithModel("gpt-4.1-mini")
+		WithModel("gpt-4.1")
 
 	executor := &orchestratorExecutor{agent: plannerAgent}
 

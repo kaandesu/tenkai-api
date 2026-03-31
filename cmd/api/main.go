@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"founders-toolkit-api/internal/a2a"
+	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/server"
 	"log"
 	"net"
@@ -32,8 +33,10 @@ func main() {
 		}
 	}
 
+	db := database.New()
+
 	go a2a.StartOrchestrator()
-	go a2a.StartFrontendAgent()
+	go a2a.StartFrontendAgent(db)
 	go a2a.StartSocialAgent()
 
 	waitForPort(a2a.OrchestratorPort)
