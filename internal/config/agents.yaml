@@ -1,0 +1,27 @@
+seed:
+  agents:
+    - name: "Developer Agent"
+      title: "Software Developer"
+      status: "sleeping"
+      cost: 50
+      operation: "developer task"
+    - name: "Market Research Agent"
+      title: "Market Research Analyst"
+      status: "demo"
+      cost: 75
+      operation: "market research"
+    - name: "Marketing Agent"
+      title: "Marketing Specialist"
+      status: "demo"
+      cost: 100
+      operation: "landing page creation"
+    - name: "Social Media Agent"
+      title: "Social Media Manager"
+      status: "sleeping"
+      cost: 50
+      operation: "created a social post"
+    - name: "CEO Assistant"
+      title: "Executive Assistant"
+      status: "active"
+      cost: 25
+      operation: "executive assistance"
