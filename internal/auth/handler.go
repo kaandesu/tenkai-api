@@ -2,6 +2,7 @@ package auth
 
 import (
 	"founders-toolkit-api/internal/companies"
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/response"
 	"founders-toolkit-api/models"
@@ -19,7 +20,7 @@ const (
 	ErrTokenFailure    = "Failed to create token"
 )
 
-func SignUp(db *database.Service) gin.HandlerFunc {
+func SignUp(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body struct {
 			Email    string `json:"email" binding:"required,email"`
@@ -82,7 +83,7 @@ func SignUp(db *database.Service) gin.HandlerFunc {
 			if err := db.CreateCompany(company); err != nil {
 				log.Printf("[signup] failed to create company during onboarding: %v", err)
 			} else {
-				if err := db.SeedCompanyAgents(company.ID, user.ID); err != nil {
+				if err := db.SeedCompanyAgents(company.ID, user.ID, agentCfg); err != nil {
 					log.Printf("[signup] failed to seed agents for company %d: %v", company.ID, err)
 				}
 
