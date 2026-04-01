@@ -1,6 +1,7 @@
 package database
 
 import (
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/models"
 	"log"
 	"os"
@@ -127,21 +128,14 @@ func (s *Service) DeleteCompany(id string, userID int64) error {
 	return s.DB.Delete(&company).Error
 }
 
-func (s *Service) SeedCompanyAgents(companyID, userID int64) error {
-	predefined := []struct{ name, title, status string }{
-		{"Developer Agent", "Software Developer", "sleeping"},
-		{"Market Research Agent", "Market Research Analyst", "demo"},
-		{"Marketing Agent", "Marketing Specialist", "demo"},
-		{"Social Media Agent", "Social Media Manager", "sleeping"},
-		{"CEO Assistant", "Executive Assistant", "active"},
-	}
-	for _, p := range predefined {
+func (s *Service) SeedCompanyAgents(companyID, userID int64, cfg *config.AgentsConfig) error {
+	for _, a := range cfg.Seed.Agents {
 		agent := models.CompanyAgent{
 			UserID:    userID,
 			CompanyID: companyID,
-			Name:      p.name,
-			Title:     p.title,
-			Status:    p.status,
+			Name:      a.Name,
+			Title:     a.Title,
+			Status:    a.Status,
 		}
 		if err := s.DB.Create(&agent).Error; err != nil {
 			return err
@@ -333,4 +327,55 @@ func (s *Service) GetLatestAgentPrompt(promptType string) (models.AgentPrompt, e
 
 func (s *Service) CreateAgentPrompt(prompt *models.AgentPrompt) error {
 	return s.DB.Create(prompt).Error
+}
+
+func (s *Service) CreateAgentAction(action *models.AgentAction) error {
+	return s.DB.Create(action).Error
+}
+
+func (s *Service) GetAllAgentActions(userID int64) ([]models.AgentAction, error) {
+	var actions []models.AgentAction
+	err := s.DB.
+		Joins("JOIN company_agents ON company_agents.id = agent_actions.agent_id").
+		Joins("JOIN companies ON companies.id = company_agents.company_id").
+		Where("companies.user_id = ?", userID).
+		Order("agent_actions.created_at DESC").
+		Find(&actions).Error
+	return actions, err
+}
+
+func (s *Service) GetAgentActionsPaginated(userID int64, start, end int) ([]models.AgentAction, error) {
+	var actions []models.AgentAction
+	limit := end - start
+	if limit <= 0 {
+		return actions, nil
+	}
+	err := s.DB.
+		Joins("JOIN company_agents ON company_agents.id = agent_actions.agent_id").
+		Joins("JOIN companies ON companies.id = company_agents.company_id").
+		Where("companies.user_id = ?", userID).
+		Order("agent_actions.created_at DESC").
+		Offset(start).Limit(limit).
+		Find(&actions).Error
+	return actions, err
+}
+
+type CompanyCreditSummary struct {
+	CompanyID    int64  `json:"company_id"`
+	CompanyName  string `json:"company_name"`
+	TotalCredits int64  `json:"total_credits"`
+}
+
+func (s *Service) GetCreditSpendByUserID(userID int64) ([]CompanyCreditSummary, error) {
+	var results []CompanyCreditSummary
+	err := s.DB.
+		Model(&models.AgentAction{}).
+		Select("companies.id AS company_id, companies.name AS company_name, SUM(agent_actions.credit_cost) AS total_credits").
+		Joins("JOIN company_agents ON company_agents.id = agent_actions.agent_id").
+		Joins("JOIN companies ON companies.id = company_agents.company_id").
+		Where("companies.user_id = ?", userID).
+		Group("companies.id, companies.name").
+		Order("total_credits DESC").
+		Scan(&results).Error
+	return results, err
 }
