@@ -1,6 +1,7 @@
 package companies
 
 import (
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/response"
 	"founders-toolkit-api/models"
@@ -10,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func CreateCompany(db *database.Service) gin.HandlerFunc {
+func CreateCompany(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_u, _ := c.Get("user")
 		user := _u.(models.User)
@@ -42,7 +43,7 @@ func CreateCompany(db *database.Service) gin.HandlerFunc {
 			return
 		}
 
-		if err := db.SeedCompanyAgents(company.ID, user.ID); err != nil {
+		if err := db.SeedCompanyAgents(company.ID, user.ID, agentCfg); err != nil {
 			log.Printf("failed to seed agents for company %d: %v", company.ID, err)
 		}
 
