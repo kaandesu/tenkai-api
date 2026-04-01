@@ -1,11 +1,13 @@
 package server
 
 import (
+	"founders-toolkit-api/internal/actions"
 	"founders-toolkit-api/internal/agents"
 	"founders-toolkit-api/internal/auth"
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/landing"
 	"founders-toolkit-api/internal/social"
+	"founders-toolkit-api/internal/users"
 	"founders-toolkit-api/internal/waitinglist"
 	"net/http"
 
@@ -42,7 +44,7 @@ func (s *Server) registerRoutes() {
 
 	authGroup := s.router.Group("/auth")
 	{
-		authGroup.POST("/signup", auth.SignUp(s.db))
+		authGroup.POST("/signup", auth.SignUp(s.db, s.agentCfg))
 		authGroup.POST("/login", auth.Login(s.db))
 		authGroup.POST("/logout", auth.Logout)
 		authGroup.POST("/refresh", auth.RefreshAccessToken(s.db))
@@ -62,7 +64,7 @@ func (s *Server) registerRoutes() {
 	companyGroup := s.router.Group("/companies")
 	companyGroup.Use(auth.AuthenticateUser(s.db))
 	{
-		companyGroup.POST("", companies.CreateCompany(s.db))
+		companyGroup.POST("", companies.CreateCompany(s.db, s.agentCfg))
 		companyGroup.GET("", companies.GetCompanies(s.db))
 		companyGroup.GET("/:id", companies.GetCompany(s.db))
 		companyGroup.PATCH("/:id", companies.EditCompany(s.db))
@@ -71,7 +73,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.PATCH("/:id/agents/:agentId", companies.UpdateCompanyAgentStatus(s.db))
 		companyGroup.GET("/:id/agents/:agentId/tasks", companies.GetAgentTasks(s.db))
 		companyGroup.POST("/:id/agents/:agentId/tasks", companies.CreateAgentTask(s.db))
-		companyGroup.POST("/:id/generate", landing.GenerateLandingPage(s.db))
+		companyGroup.POST("/:id/generate", landing.GenerateLandingPage(s.db, s.agentCfg))
 		companyGroup.GET("/:id/landing-page", landing.GetLatestLandingPage(s.db))
 		companyGroup.GET("/:id/landing-pages", landing.ListLandingPages(s.db))
 		companyGroup.GET("/:id/landing-pages/:pageId", landing.GetLandingPage(s.db))
@@ -86,5 +88,19 @@ func (s *Server) registerRoutes() {
 		companyGroup.POST("/:id/social-media/generate2", social.GenerateSocialPost2(s.db))
 		companyGroup.GET("/:id/social-media", social.ListSocialPosts(s.db))
 		companyGroup.GET("/:id/social-media/:postId", social.GetSocialPost(s.db))
+	}
+
+	userGroup := s.router.Group("/users")
+	userGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		userGroup.GET("/me/credits", users.GetUserCredits(s.db))
+		userGroup.GET("/me/credit-summary", actions.GetCreditSummary(s.db))
+	}
+
+	actionGroup := s.router.Group("/actions")
+	actionGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		actionGroup.GET("", actions.GetAllActions(s.db))
+		actionGroup.GET("/paginated", actions.GetActionsPaginated(s.db))
 	}
 }
