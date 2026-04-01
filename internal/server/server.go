@@ -3,17 +3,20 @@ package server
 import (
 	"fmt"
 	"founders-toolkit-api/internal/bucket"
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
+	"log"
 	"os"
 
 	"github.com/gin-gonic/gin"
 )
 
 type Server struct {
-	db     *database.Service
-	bucket *bucket.Service
-	router *gin.Engine
-	port   string
+	db       *database.Service
+	bucket   *bucket.Service
+	router   *gin.Engine
+	port     string
+	agentCfg *config.AgentsConfig
 }
 
 func NewServer() *Server {
@@ -21,11 +24,17 @@ func NewServer() *Server {
 	router := gin.Default()
 	// bucket := bucket.New()
 
+	agentCfg, err := config.LoadAgentsConfig()
+	if err != nil {
+		log.Fatal("failed to load agent config: ", err)
+	}
+
 	s := &Server{
 		db: db,
 		// bucket: bucket,
-		router: router,
-		port:   os.Getenv("PORT"),
+		router:   router,
+		port:     os.Getenv("PORT"),
+		agentCfg: agentCfg,
 	}
 
 	s.setupMiddlewares()
