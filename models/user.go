@@ -59,11 +59,14 @@ func (s *StringArray) Scan(value interface{}) error {
 }
 
 type User struct {
-	ID        int64     `json:"id,omitempty" gorm:"column:id;primaryKey;autoIncrement"`
-	Email     string    `json:"email,omitempty" gorm:"column:email;uniqueIndex;not null"`
-	Password  string    `json:"password,omitempty" gorm:"column:password"`
-	CreatedAt time.Time `json:"created_at,omitempty" gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
+	ID            int64     `json:"id,omitempty" gorm:"column:id;primaryKey;autoIncrement"`
+	Email         string    `json:"email,omitempty" gorm:"column:email;uniqueIndex;not null"`
+	Password      string    `json:"password,omitempty" gorm:"column:password"`
+	Credits       int64     `json:"credits,omitempty" gorm:"column:credits;"`
+	Role          string    `json:"role,omitempty" gorm:"column:role;"`
+	RunBackground bool      `json:"run_background,omitempty" gorm:"column:run_background;"`
+	CreatedAt     time.Time `json:"created_at,omitempty" gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt     time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
 }
 
 func (User) TableName() string { return "users" }
