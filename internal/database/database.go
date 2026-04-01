@@ -329,6 +329,19 @@ func (s *Service) CreateAgentPrompt(prompt *models.AgentPrompt) error {
 	return s.DB.Create(prompt).Error
 }
 
+func (s *Service) DeductUserCredits(userID int64, amount int) error {
+	result := s.DB.Model(&models.User{}).
+		Where("id = ? AND credits >= ?", userID, amount).
+		UpdateColumn("credits", gorm.Expr("credits - ?", amount))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 func (s *Service) CreateAgentAction(action *models.AgentAction) error {
 	return s.DB.Create(action).Error
 }
