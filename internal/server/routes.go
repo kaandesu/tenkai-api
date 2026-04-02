@@ -11,15 +11,20 @@ import (
 	"founders-toolkit-api/internal/users"
 	"founders-toolkit-api/internal/waitinglist"
 	"net/http"
+	"os"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 )
 
 func (s *Server) setupMiddlewares() {
+	origin := "https://trykampai.agentcompany.cloud"
+	if os.Getenv("APP_ENV") == "development" {
+		origin = "*"
+	}
+
 	s.router.Use(cors.New(cors.Config{
-		AllowOrigins: []string{"https://trykampai.agentcompany.cloud"},
-		// AllowOrigins:     []string{"*"},
+		AllowOrigins:     []string{origin},
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "*"},
 		AllowHeaders:     []string{"Authorization", "Content-Type", "*"},
 		AllowCredentials: true,
