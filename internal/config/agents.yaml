@@ -4,7 +4,7 @@ seed:
       title: "Software Developer"
       status: "sleeping"
       cost: 50
-      operation: "developer task"
+      operation: "landing page creation"
     - name: "Market Research Agent"
       title: "Market Research Analyst"
       status: "demo"
@@ -14,7 +14,7 @@ seed:
       title: "Marketing Specialist"
       status: "demo"
       cost: 100
-      operation: "landing page creation"
+      operation: "marketing task"
     - name: "Social Media Agent"
       title: "Social Media Manager"
       status: "sleeping"

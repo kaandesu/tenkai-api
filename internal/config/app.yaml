@@ -1,0 +1,9 @@
+user:
+  starting_credits: 150
+
+auth:
+  access_token_expiry_minutes: 15
+  refresh_token_expiry_days: 30
+
+social:
+  default_platform: "linkedin"
