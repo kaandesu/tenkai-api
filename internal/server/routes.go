@@ -50,10 +50,10 @@ func (s *Server) registerRoutes() {
 
 	authGroup := s.router.Group("/auth")
 	{
-		authGroup.POST("/signup", auth.SignUp(s.db, s.agentCfg))
-		authGroup.POST("/login", auth.Login(s.db))
+		authGroup.POST("/signup", auth.SignUp(s.db, s.agentCfg, s.appCfg))
+		authGroup.POST("/login", auth.Login(s.db, s.appCfg))
 		authGroup.POST("/logout", auth.Logout)
-		authGroup.POST("/refresh", auth.RefreshAccessToken(s.db))
+		authGroup.POST("/refresh", auth.RefreshAccessToken(s.db, s.appCfg))
 		authGroup.POST("/change-password", auth.AuthenticateUser(s.db), auth.ChangePassword(s.db))
 	}
 
@@ -79,7 +79,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.PATCH("/:id/agents/:agentId", companies.UpdateCompanyAgentStatus(s.db))
 		companyGroup.GET("/:id/agents/:agentId/tasks", companies.GetAgentTasks(s.db))
 		companyGroup.POST("/:id/agents/:agentId/tasks", companies.CreateAgentTask(s.db))
-		companyGroup.POST("/:id/generate", credits.Require(s.db, s.agentCfg, "Marketing Agent"), landing.GenerateLandingPage(s.db, s.agentCfg))
+		companyGroup.POST("/:id/generate", credits.Require(s.db, s.agentCfg, "Developer Agent"), landing.GenerateLandingPage(s.db, s.agentCfg))
 		companyGroup.GET("/:id/landing-page", landing.GetLatestLandingPage(s.db))
 		companyGroup.GET("/:id/landing-pages", landing.ListLandingPages(s.db))
 		companyGroup.GET("/:id/landing-pages/:pageId", landing.GetLandingPage(s.db))
@@ -90,8 +90,8 @@ func (s *Server) registerRoutes() {
 		companyGroup.PATCH("/:id/docs/design", companies.UpdateDesignDoc(s.db))
 		companyGroup.PATCH("/:id/docs/preference", companies.UpdatePreferenceDoc(s.db))
 		companyGroup.GET("/:id/waiting-list", waitinglist.List(s.db))
-		companyGroup.POST("/:id/social-media/generate", credits.Require(s.db, s.agentCfg, "Social Media Agent"), social.GenerateSocialPost(s.db))
-		companyGroup.POST("/:id/social-media/generate2", credits.Require(s.db, s.agentCfg, "Social Media Agent"), social.GenerateSocialPost2(s.db))
+		companyGroup.POST("/:id/social-media/generate", credits.Require(s.db, s.agentCfg, "Social Media Agent"), social.GenerateSocialPost(s.db, s.agentCfg, s.appCfg))
+		companyGroup.POST("/:id/social-media/generate2", credits.Require(s.db, s.agentCfg, "Social Media Agent"), social.GenerateSocialPost2(s.db, s.agentCfg, s.appCfg))
 		companyGroup.GET("/:id/social-media", social.ListSocialPosts(s.db))
 		companyGroup.GET("/:id/social-media/:postId", social.GetSocialPost(s.db))
 	}

@@ -17,6 +17,7 @@ type Server struct {
 	router   *gin.Engine
 	port     string
 	agentCfg *config.AgentsConfig
+	appCfg   *config.AppConfig
 }
 
 func NewServer() *Server {
@@ -29,12 +30,18 @@ func NewServer() *Server {
 		log.Fatal("failed to load agent config: ", err)
 	}
 
+	appCfg, err := config.LoadAppConfig()
+	if err != nil {
+		log.Fatal("failed to load app config: ", err)
+	}
+
 	s := &Server{
 		db: db,
 		// bucket: bucket,
 		router:   router,
 		port:     os.Getenv("PORT"),
 		agentCfg: agentCfg,
+		appCfg:   appCfg,
 	}
 
 	s.setupMiddlewares()
