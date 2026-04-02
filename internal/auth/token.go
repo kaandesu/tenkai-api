@@ -25,13 +25,13 @@ func generateToken(id int, expiresAt time.Time) *jwt.Token {
 	})
 }
 
-func GenerateAccessTokenString(user models.User) (string, error) {
-	token := generateToken(int(user.ID), time.Now().Add(15*time.Minute))
+func GenerateAccessTokenString(user models.User, expiry time.Duration) (string, error) {
+	token := generateToken(int(user.ID), time.Now().Add(expiry))
 	return token.SignedString(hmacSecret)
 }
 
-func GenerateRefreshTokenString(user models.User) (string, error) {
-	token := generateToken(int(user.ID), time.Now().Add(time.Hour*24*30))
+func GenerateRefreshTokenString(user models.User, expiry time.Duration) (string, error) {
+	token := generateToken(int(user.ID), time.Now().Add(expiry))
 	return token.SignedString(hmacSecret)
 }
 

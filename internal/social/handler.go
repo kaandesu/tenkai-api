@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"founders-toolkit-api/internal/a2a"
+	"founders-toolkit-api/internal/actions"
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/models"
 	"io"
@@ -66,7 +68,7 @@ func pexelsSearch(query string) (string, error) {
 	return result.Photos[0].Src.Large, nil
 }
 
-func GenerateSocialPost(db *database.Service) gin.HandlerFunc {
+func GenerateSocialPost(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_u, _ := c.Get("user")
 		user := _u.(models.User)
@@ -83,7 +85,7 @@ func GenerateSocialPost(db *database.Service) gin.HandlerFunc {
 		}
 		_ = c.ShouldBindJSON(&body)
 		if body.Platform == "" {
-			body.Platform = "linkedin"
+			body.Platform = appCfg.Social.DefaultPlatform
 		}
 
 		post := &models.SocialMediaPost{
@@ -220,11 +222,12 @@ func GenerateSocialPost(db *database.Service) gin.HandlerFunc {
 				return
 			}
 			log.Printf("[social] id=%d completed", postID)
+			actions.RecordAgentAction(db, agentCfg, companySnapshot.ID, "Social Media Agent")
 		}(post.ID, user, company, body.Platform)
 	}
 }
 
-func GenerateSocialPost2(db *database.Service) gin.HandlerFunc {
+func GenerateSocialPost2(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_u, _ := c.Get("user")
 		user := _u.(models.User)
@@ -241,7 +244,7 @@ func GenerateSocialPost2(db *database.Service) gin.HandlerFunc {
 		}
 		_ = c.ShouldBindJSON(&body)
 		if body.Platform == "" {
-			body.Platform = "linkedin"
+			body.Platform = appCfg.Social.DefaultPlatform
 		}
 
 		post := &models.SocialMediaPost{
@@ -350,6 +353,7 @@ func GenerateSocialPost2(db *database.Service) gin.HandlerFunc {
 				return
 			}
 			log.Printf("[social2] id=%d completed (pexels)", postID)
+			actions.RecordAgentAction(db, agentCfg, companySnapshot.ID, "Social Media Agent")
 		}(post.ID, user, company, body.Platform)
 	}
 }

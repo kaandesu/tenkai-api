@@ -8,6 +8,7 @@ import (
 	"founders-toolkit-api/models"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
@@ -20,7 +21,7 @@ const (
 	ErrTokenFailure    = "Failed to create token"
 )
 
-func SignUp(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc {
+func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body struct {
 			Email    string `json:"email" binding:"required,email"`
@@ -50,6 +51,7 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc
 		user := &models.User{
 			Email:    body.Email,
 			Password: string(hashedPassword),
+			Credits:  int64(appCfg.User.StartingCredits),
 		}
 
 		if err := db.CreateUser(user); err != nil {
@@ -57,13 +59,16 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc
 			return
 		}
 
-		accessToken, err := GenerateAccessTokenString(*user)
+		accessExpiry := time.Duration(appCfg.Auth.AccessTokenExpiryMinutes) * time.Minute
+		refreshExpiry := time.Duration(appCfg.Auth.RefreshTokenExpiryDays) * 24 * time.Hour
+
+		accessToken, err := GenerateAccessTokenString(*user, accessExpiry)
 		if err != nil {
 			response.Respond(c, http.StatusBadRequest, ErrTokenFailure, nil)
 			return
 		}
 
-		refreshToken, err := GenerateRefreshTokenString(*user)
+		refreshToken, err := GenerateRefreshTokenString(*user, refreshExpiry)
 		if err != nil {
 			response.Respond(c, http.StatusBadRequest, ErrTokenFailure, nil)
 			return
@@ -72,7 +77,7 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc
 		data := gin.H{
 			"access_token":  accessToken,
 			"refresh_token": refreshToken,
-			"expires_in":    900, // 15mins
+			"expires_in":    appCfg.Auth.AccessTokenExpiryMinutes * 60,
 		}
 
 		if body.Onboard != nil {
@@ -127,7 +132,7 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc
 	}
 }
 
-func Login(db *database.Service) gin.HandlerFunc {
+func Login(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body struct {
 			Email    string `json:"email"`
@@ -155,13 +160,16 @@ func Login(db *database.Service) gin.HandlerFunc {
 			return
 		}
 
-		accessToken, err := GenerateAccessTokenString(user)
+		accessExpiry := time.Duration(appCfg.Auth.AccessTokenExpiryMinutes) * time.Minute
+		refreshExpiry := time.Duration(appCfg.Auth.RefreshTokenExpiryDays) * 24 * time.Hour
+
+		accessToken, err := GenerateAccessTokenString(user, accessExpiry)
 		if err != nil {
 			response.Respond(c, http.StatusBadRequest, ErrTokenFailure, nil)
 			return
 		}
 
-		refreshToken, err := GenerateRefreshTokenString(user)
+		refreshToken, err := GenerateRefreshTokenString(user, refreshExpiry)
 		if err != nil {
 			response.Respond(c, http.StatusBadRequest, ErrTokenFailure, nil)
 			return
@@ -171,12 +179,12 @@ func Login(db *database.Service) gin.HandlerFunc {
 			gin.H{
 				"access_token":  accessToken,
 				"refresh_token": refreshToken,
-				"expires_in":    900, // 15mins
+				"expires_in":    appCfg.Auth.AccessTokenExpiryMinutes * 60,
 			})
 	}
 }
 
-func RefreshAccessToken(db *database.Service) gin.HandlerFunc {
+func RefreshAccessToken(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body struct {
 			RefreshToken string `json:"refresh_token" binding:"required"`
@@ -200,14 +208,15 @@ func RefreshAccessToken(db *database.Service) gin.HandlerFunc {
 			return
 		}
 
-		accessToken, err := GenerateAccessTokenString(user)
+		accessExpiry := time.Duration(appCfg.Auth.AccessTokenExpiryMinutes) * time.Minute
+		accessToken, err := GenerateAccessTokenString(user, accessExpiry)
 		if err != nil {
 			response.Respond(c, http.StatusInternalServerError, ErrTokenFailure, nil)
 		}
 		response.Respond(c, http.StatusOK, "Token Refreshed",
 			gin.H{
 				"access_token": accessToken,
-				"expires_in":   900,
+				"expires_in":   appCfg.Auth.AccessTokenExpiryMinutes * 60,
 			})
 	}
 }

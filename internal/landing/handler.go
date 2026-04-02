@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"founders-toolkit-api/internal/a2a"
+	"founders-toolkit-api/internal/actions"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/models"
@@ -227,23 +228,7 @@ func GenerateLandingPage(db *database.Service, agentCfg *config.AgentsConfig) gi
 			}
 			log.Printf("[landing] id=%d step 3/3 done — landing page completed", lpID)
 
-			// Record agent action for landing page creation
-			if mktAgent := agentCfg.FindAgent("Marketing Agent"); mktAgent != nil {
-				var companyAgent models.CompanyAgent
-				if err := db.DB.Where("company_id = ? AND name = ?", companySnapshot.ID, "Marketing Agent").
-					First(&companyAgent).Error; err == nil {
-					action := &models.AgentAction{
-						AgentID:    companyAgent.ID,
-						Operation:  mktAgent.Operation,
-						CreditCost: mktAgent.Cost,
-					}
-					if err := db.CreateAgentAction(action); err != nil {
-						log.Printf("[landing] id=%d warning: failed to record agent action: %v", lpID, err)
-					}
-				} else {
-					log.Printf("[landing] id=%d warning: could not find Marketing Agent for company %d: %v", lpID, companySnapshot.ID, err)
-				}
-			}
+			actions.RecordAgentAction(db, agentCfg, companySnapshot.ID, "Developer Agent")
 
 			// Write debug log AFTER HTML is created
 			debugLog.WriteString("======== GENERATION COMPLETE ========\n")
