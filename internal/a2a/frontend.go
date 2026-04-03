@@ -234,11 +234,6 @@ func runClaudeAI(ctx context.Context, htmlPrompt, existingHTML, companyID, syste
 	log.Printf("[claude-sonnet] ========================================")
 	log.Printf("[claude-sonnet] sending request to Anthropic API...")
 
-	apikey := os.Getenv("ANTHROPIC_API_KEY")
-	fmt.Println("niiiiiiiiiiiiiiiiiiice")
-	fmt.Println(apikey)
-	fmt.Println("niiiiiiiiiiiiiiiiiiice")
-	// Create Anthropic client (uses ANTHROPIC_API_KEY env var by default)
 	client := anthropic.NewClient(
 		option.WithAPIKey(os.Getenv("ANTHROPIC_API_KEY")),
 	)
@@ -337,6 +332,7 @@ func runClaude(claudePrompt string) (string, error) {
 type frontendExecutor struct {
 	promptAgent *agents.Agent
 	db          *database.Service
+	model       AIModel
 }
 
 var _ a2asrv.AgentExecutor = (*frontendExecutor)(nil)
@@ -432,13 +428,14 @@ func (e *frontendExecutor) Cancel(ctx context.Context, reqCtx *a2asrv.RequestCon
 	return nil
 }
 
-func StartFrontendAgent(db *database.Service) {
+// TODO: use the agents config to get the ai model
+func StartFrontendAgent(db *database.Service, agentCfg *config.AgentConfig) {
 	promptAgent := agents.
 		New("Frontend Design Spec Writer").
 		WithInstructions(`Summarize this landing page plan in a few short sentences. Just cover: product name, what it does, and the visual vibe (colors/mood) if mentioned. Keep it brief — the HTML generator will handle the rest. If a DESIGN_DOC section is present, include the key colors and font. Output plain text only, no formatting.`).
-		WithModel("gpt-4.1-mini")
+		WithModel(agentCfg.Model.Planner)
 
-	executor := &frontendExecutor{promptAgent: promptAgent, db: db}
+	executor := &frontendExecutor{promptAgent: promptAgent, db: db, model: agentCfg.Model.Executor}
 
 	agentCard := &a2a.AgentCard{
 		Name:               "Frontend Agent",

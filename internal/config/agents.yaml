@@ -5,23 +5,38 @@ seed:
       status: "sleeping"
       cost: 50
       operation: "landing page creation"
+      model:
+        planner: "gpt-4.1-mini"
+        executor: "claude-haiku-4-5"
     - name: "Market Research Agent"
       title: "Market Research Analyst"
       status: "demo"
       cost: 75
       operation: "market research"
+      model:
+        planner: "gpt-4.1-mini"
+        executor: "gpt-4.1-mini"
     - name: "Marketing Agent"
       title: "Marketing Specialist"
       status: "demo"
       cost: 100
       operation: "marketing task"
+      model:
+        planner: "gpt-4.1-mini"
+        executor: "gpt-4.1-mini"
     - name: "Social Media Agent"
       title: "Social Media Manager"
       status: "sleeping"
       cost: 50
       operation: "created a social post"
+      model:
+        planner: "gpt-4.1-mini"
+        executor: "gpt-4.1-mini"
     - name: "CEO Assistant"
       title: "Executive Assistant"
       status: "active"
       cost: 25
       operation: "executive assistance"
+      model:
+        planner: "gpt-4.1"
+        executor: "gpt-4.1-mini"

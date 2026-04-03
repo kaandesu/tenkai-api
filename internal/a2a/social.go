@@ -3,6 +3,7 @@ package a2a
 import (
 	"context"
 	"fmt"
+	"founders-toolkit-api/internal/config"
 	"log"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ const SocialAgentPort = 9093
 
 type socialExecutor struct {
 	agent *agents.Agent
+	model AIModel
 }
 
 var _ a2asrv.AgentExecutor = (*socialExecutor)(nil)
@@ -113,7 +115,7 @@ func (e *socialExecutor) Cancel(ctx context.Context, reqCtx *a2asrv.RequestConte
 	return nil
 }
 
-func StartSocialAgent() {
+func StartSocialAgent(config *config.AgentConfig) {
 	socialAgent := agents.
 		New("Social Media Agent").
 		WithInstructions(`You are a social media copywriter specializing in LinkedIn "Building in Public" content.
@@ -134,9 +136,9 @@ Rules:
 - image_prompt must describe visuals specifically (colors, mood, composition, style)
 - search_query must be short, concrete nouns good for finding a real stock photo
 - Output ONLY the raw JSON object — no markdown code fences, no text before or after`).
-		WithModel("gpt-4.1-mini")
+		WithModel(config.Model.Planner)
 
-	executor := &socialExecutor{agent: socialAgent}
+	executor := &socialExecutor{agent: socialAgent, model: config.Model.Executor}
 
 	agentCard := &a2a.AgentCard{
 		Name:               "Social Media Agent",

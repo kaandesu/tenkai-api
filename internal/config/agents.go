@@ -9,12 +9,18 @@ import (
 //go:embed agents.yaml
 var agentsYAML []byte
 
+type AiModel struct {
+	Planner  string `yaml:"planner"`
+	Executor string `yaml:"executor"`
+}
+
 type AgentConfig struct {
-	Name      string `yaml:"name"`
-	Title     string `yaml:"title"`
-	Status    string `yaml:"status"`
-	Cost      int    `yaml:"cost"`
-	Operation string `yaml:"operation"`
+	Name      string  `yaml:"name"`
+	Title     string  `yaml:"title"`
+	Status    string  `yaml:"status"`
+	Cost      int     `yaml:"cost"`
+	Operation string  `yaml:"operation"`
+	Model     AiModel `yaml:"model"`
 }
 
 type AgentsConfig struct {

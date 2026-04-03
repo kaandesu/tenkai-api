@@ -20,15 +20,19 @@ type Server struct {
 	appCfg   *config.AppConfig
 }
 
-func NewServer() *Server {
-	db := database.New()
-	router := gin.Default()
-	// bucket := bucket.New()
-
+func (s *Server) SetupAgentConfig() {
 	agentCfg, err := config.LoadAgentsConfig()
 	if err != nil {
 		log.Fatal("failed to load agent config: ", err)
 	}
+
+	s.agentCfg = agentCfg
+}
+
+func NewServer() *Server {
+	db := database.New()
+	router := gin.Default()
+	// bucket := bucket.New()
 
 	appCfg, err := config.LoadAppConfig()
 	if err != nil {
@@ -38,16 +42,20 @@ func NewServer() *Server {
 	s := &Server{
 		db: db,
 		// bucket: bucket,
-		router:   router,
-		port:     os.Getenv("PORT"),
-		agentCfg: agentCfg,
-		appCfg:   appCfg,
+		router: router,
+		port:   os.Getenv("PORT"),
+		appCfg: appCfg,
 	}
 
+	s.SetupAgentConfig()
 	s.setupMiddlewares()
 	s.registerRoutes()
 
 	return s
+}
+
+func (s *Server) AgentsConfig() *config.AgentsConfig {
+	return s.agentCfg
 }
 
 func (s *Server) Port() string {

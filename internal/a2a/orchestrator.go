@@ -3,6 +3,7 @@ package a2a
 import (
 	"context"
 	"fmt"
+	"founders-toolkit-api/internal/config"
 	"log"
 	"net"
 	"net/http"
@@ -15,8 +16,11 @@ import (
 
 const OrchestratorPort = 9091
 
+type AIModel = string
+
 type orchestratorExecutor struct {
 	agent *agents.Agent
+	model AIModel
 }
 
 var _ a2asrv.AgentExecutor = (*orchestratorExecutor)(nil)
@@ -50,7 +54,7 @@ func (e *orchestratorExecutor) Cancel(ctx context.Context, reqCtx *a2asrv.Reques
 	return nil
 }
 
-func StartOrchestrator() {
+func StartOrchestrator(config *config.AgentConfig) {
 	plannerAgent := agents.
 		New("Orchestrator Planner").
 		WithInstructions(`You are a senior product strategist.
@@ -84,9 +88,9 @@ Produce a LinkedIn "Building in Public" social media strategy that covers:
 - Key milestones to post about
 
 Output structured markdown. Be creative, opinionated, and specific.`).
-		WithModel("gpt-4.1")
+		WithModel(config.Model.Planner)
 
-	executor := &orchestratorExecutor{agent: plannerAgent}
+	executor := &orchestratorExecutor{agent: plannerAgent, model: config.Model.Executor}
 
 	agentCard := &a2a.AgentCard{
 		Name:               "Orchestrator Agent",

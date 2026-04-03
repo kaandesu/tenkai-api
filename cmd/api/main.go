@@ -24,57 +24,56 @@ func main() {
 			log.Fatalf("err loading: %v", err)
 		}
 
-		fmt.Println("APP_ENV =", os.Getenv("OPENAI_API_KEY"))
-	}
-
-	if os.Getenv("OPENAIAPIKEY") == "" {
-		if apiKey := os.Getenv("OPENAI_API_KEY"); apiKey != "" {
-			_ = os.Setenv("OPENAIAPIKEY", apiKey)
+		if os.Getenv("OPENAIAPIKEY") == "" {
+			if apiKey := os.Getenv("OPENAI_API_KEY"); apiKey != "" {
+				_ = os.Setenv("OPENAIAPIKEY", apiKey)
+			}
 		}
+
+		db := database.New()
+
+		s := server.NewServer()
+		srv := &http.Server{
+			Addr:         "127.0.0.1:" + s.Port(),
+			Handler:      s.Router(),
+			ReadTimeout:  180 * time.Second,
+			WriteTimeout: 20 * time.Minute,
+			IdleTimeout:  time.Minute,
+		}
+
+		c := s.AgentsConfig()
+		go a2a.StartOrchestrator(c.FindAgent("CEO Assistant"))
+		go a2a.StartFrontendAgent(db, c.FindAgent("Developer Agent"))
+		go a2a.StartSocialAgent(c.FindAgent("Social Media Agent"))
+
+		waitForPort(a2a.OrchestratorPort)
+		waitForPort(a2a.FrontendAgentPort)
+		waitForPort(a2a.SocialAgentPort)
+
+		if os.Getenv("APP_ENV") != "development" {
+			srv.Addr = "0.0.0.0:" + s.Port()
+		}
+
+		done := make(chan struct{})
+
+		go gracefulShutdown(srv, done)
+
+		log.Printf("Starting server on %s", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Server error: %s", err)
+		}
+
+		<-done
+		log.Println("Graceful shutdown complete.")
 	}
-
-	db := database.New()
-
-	go a2a.StartOrchestrator()
-	go a2a.StartFrontendAgent(db)
-	go a2a.StartSocialAgent()
-
-	waitForPort(a2a.OrchestratorPort)
-	waitForPort(a2a.FrontendAgentPort)
-	waitForPort(a2a.SocialAgentPort)
-
-	s := server.NewServer()
-	srv := &http.Server{
-		Addr:         "127.0.0.1:" + s.Port(),
-		Handler:      s.Router(),
-		ReadTimeout:  180 * time.Second,
-		WriteTimeout: 20 * time.Minute,
-		IdleTimeout:  time.Minute,
-	}
-
-	if os.Getenv("APP_ENV") != "development" {
-		srv.Addr = "0.0.0.0:" + s.Port()
-	}
-
-	done := make(chan struct{})
-
-	go gracefulShutdown(srv, done)
-
-	log.Printf("Starting server on %s", srv.Addr)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("Server error: %s", err)
-	}
-
-	<-done
-	log.Println("Graceful shutdown complete.")
 }
 
 func waitForPort(port int) {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	for {
 		conn, err := net.DialTimeout("tcp", addr, time.Second)
-		if err == nil {
-			conn.Close()
+		if err == nil && conn != nil {
+			_ = conn.Close()
 			log.Printf("agent ready on %s", addr)
 			return
 		}
