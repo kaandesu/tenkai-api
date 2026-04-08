@@ -4,6 +4,7 @@ services:
   app:
     build:
       dockerfile: Dockerfile
+      target: api
     restart: unless-stopped
     ports:
       - "8313:8313"
@@ -17,3 +18,17 @@ services:
       GOOSE_MIGRATION_DIR: ${GOOSE_MIGRATION_DIR}
       GOOSE_TABLE: ${GOOSE_TABLE}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
+      SCHEDULER_SECRET: ${SCHEDULER_SECRET}
+
+  scheduler:
+    build:
+      dockerfile: Dockerfile
+      target: scheduler
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      APP_ENV: ${APP_ENV}
+      DB_URL: ${DB_URL}
+      SCHEDULER_SECRET: ${SCHEDULER_SECRET}
+      SCHEDULER_API_URL: "http://app:8313"

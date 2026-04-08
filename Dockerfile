@@ -7,12 +7,16 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o main cmd/api/main.go
+RUN go build -o api-server cmd/api/main.go
+RUN go build -o scheduler cmd/scheduler/main.go
 
-FROM alpine:3.20.1 AS prod
+FROM alpine:3.20.1 AS api
 WORKDIR /app
-COPY --from=build /app/main /app/main
+COPY --from=build /app/api-server /app/main
 EXPOSE ${PORT}
 CMD ["./main"]
 
-
+FROM alpine:3.20.1 AS scheduler
+WORKDIR /app
+COPY --from=build /app/scheduler /app/scheduler
+CMD ["./scheduler"]
