@@ -4,6 +4,7 @@ import (
 	"founders-toolkit-api/internal/actions"
 	"founders-toolkit-api/internal/agents"
 	"founders-toolkit-api/internal/auth"
+	"founders-toolkit-api/internal/chat"
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/credits"
 	"founders-toolkit-api/internal/landing"
@@ -45,6 +46,9 @@ func (s *Server) registerRoutes() {
 	{
 		publicGroup.POST("/waiting-list", waitinglist.Submit(s.db))
 	}
+
+	// WebSocket chat — auth handled inside the handler via query param
+	s.router.GET("/ws/chat", chat.HandleWebSocket(s.db))
 
 	// DEBUG ONLY — remove before deploying to production
 	s.router.GET("/debug/run-prompt", landing.DoNotUseOnlyForDebug(s.db))
