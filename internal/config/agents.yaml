@@ -5,6 +5,7 @@ seed:
       status: "sleeping"
       cost: 50
       operation: "landing page creation"
+      runs_per_day: 1
       model:
         planner: "gpt-4.1-mini"
         executor: "claude-haiku-4-5"
@@ -13,6 +14,7 @@ seed:
       status: "demo"
       cost: 75
       operation: "market research"
+      runs_per_day: 1
       model:
         planner: "gpt-4.1-mini"
         executor: "gpt-4.1-mini"
@@ -21,6 +23,7 @@ seed:
       status: "demo"
       cost: 100
       operation: "marketing task"
+      runs_per_day: 1
       model:
         planner: "gpt-4.1-mini"
         executor: "gpt-4.1-mini"
@@ -29,6 +32,7 @@ seed:
       status: "sleeping"
       cost: 50
       operation: "created a social post"
+      runs_per_day: 3
       model:
         planner: "gpt-4.1-mini"
         executor: "gpt-4.1-mini"
@@ -37,6 +41,7 @@ seed:
       status: "active"
       cost: 25
       operation: "executive assistance"
+      runs_per_day: 1
       model:
         planner: "gpt-4.1"
         executor: "gpt-4.1-mini"

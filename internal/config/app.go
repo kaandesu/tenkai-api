@@ -20,6 +20,10 @@ type AppConfig struct {
 	Social struct {
 		DefaultPlatform string `yaml:"default_platform"`
 	} `yaml:"social"`
+	Scheduler struct {
+		TickIntervalSeconds int `yaml:"tick_interval_seconds"`
+		JitterWindowMinutes int `yaml:"jitter_window_minutes"`
+	} `yaml:"scheduler"`
 }
 
 func LoadAppConfig() (*AppConfig, error) {

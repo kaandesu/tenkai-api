@@ -7,3 +7,7 @@ auth:
 
 social:
   default_platform: "linkedin"
+
+scheduler:
+  tick_interval_seconds: 60
+  jitter_window_minutes: 10
