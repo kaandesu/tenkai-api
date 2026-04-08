@@ -436,3 +436,49 @@ func (s *Service) GetCreditSpendByUserID(userID int64) ([]CompanyCreditSummary, 
 		Scan(&results).Error
 	return results, err
 }
+
+// --- Chat Messages ---
+
+func (s *Service) SaveChatMessage(msg *models.ChatMessage) error {
+	return s.DB.Create(msg).Error
+}
+
+func (s *Service) GetRecentChatMessages(userID, companyID int64, limit int) ([]models.ChatMessage, error) {
+	var messages []models.ChatMessage
+	err := s.DB.
+		Where("user_id = ? AND company_id = ?", userID, companyID).
+		Order("created_at DESC").
+		Limit(limit).
+		Find(&messages).Error
+	if err != nil {
+		return nil, err
+	}
+	// Reverse so oldest first
+	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
+		messages[i], messages[j] = messages[j], messages[i]
+	}
+	return messages, nil
+}
+
+func (s *Service) TrimChatMessages(userID, companyID int64, keepN int) error {
+	// Delete all but the most recent keepN messages
+	return s.DB.Exec(`
+		DELETE FROM chat_messages
+		WHERE user_id = ? AND company_id = ? AND id NOT IN (
+			SELECT id FROM chat_messages
+			WHERE user_id = ? AND company_id = ?
+			ORDER BY created_at DESC
+			LIMIT ?
+		)`, userID, companyID, userID, companyID, keepN).Error
+}
+
+func (s *Service) GetAgentActionsByCompany(companyID string, userID int64, limit int) ([]models.AgentAction, error) {
+	var actions []models.AgentAction
+	err := s.DB.
+		Joins("JOIN company_agents ON company_agents.id = agent_actions.agent_id").
+		Where("company_agents.company_id = ? AND company_agents.user_id = ?", companyID, userID).
+		Order("agent_actions.created_at DESC").
+		Limit(limit).
+		Find(&actions).Error
+	return actions, err
+}
