@@ -7,6 +7,7 @@ import (
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/credits"
 	"founders-toolkit-api/internal/landing"
+	"founders-toolkit-api/internal/schedule"
 	"founders-toolkit-api/internal/social"
 	"founders-toolkit-api/internal/users"
 	"founders-toolkit-api/internal/waitinglist"
@@ -94,6 +95,10 @@ func (s *Server) registerRoutes() {
 		companyGroup.POST("/:id/social-media/generate2", credits.Require(s.db, s.agentCfg, "Social Media Agent"), social.GenerateSocialPost2(s.db, s.agentCfg, s.appCfg))
 		companyGroup.GET("/:id/social-media", social.ListSocialPosts(s.db))
 		companyGroup.GET("/:id/social-media/:postId", social.GetSocialPost(s.db))
+		companyGroup.POST("/:id/schedule", schedule.EnableSchedule(s.db, s.agentCfg))
+		companyGroup.GET("/:id/schedule", schedule.ListSchedules(s.db))
+		companyGroup.PATCH("/:id/schedule/:agentName", schedule.UpdateSchedule(s.db, s.agentCfg))
+		companyGroup.DELETE("/:id/schedule/:agentName", schedule.DisableSchedule(s.db))
 	}
 
 	userGroup := s.router.Group("/users")
@@ -101,6 +106,12 @@ func (s *Server) registerRoutes() {
 	{
 		userGroup.GET("/me/credits", users.GetUserCredits(s.db))
 		userGroup.GET("/me/credit-summary", actions.GetCreditSummary(s.db))
+	}
+
+	internalGroup := s.router.Group("/internal")
+	internalGroup.Use(schedule.InternalAuth())
+	{
+		internalGroup.POST("/schedule/run", schedule.RunJob(s.db, s.agentCfg, s.appCfg))
 	}
 
 	actionGroup := s.router.Group("/actions")
