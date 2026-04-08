@@ -61,6 +61,7 @@ func (s *Scheduler) Tick() {
 	for _, job := range jobs {
 		job := job
 		jitter := time.Duration(rand.Intn(maxJitterSeconds)) * time.Second
+		jitter = time.Second
 
 		time.AfterFunc(jitter, func() {
 			log.Printf("[scheduler] dispatching job %d (agent=%s, company=%d, user=%d)",
