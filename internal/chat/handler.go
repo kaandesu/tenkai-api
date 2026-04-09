@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"founders-toolkit-api/internal/auth"
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/models"
 	"log"
@@ -31,7 +32,7 @@ var upgrader = websocket.Upgrader{
 	},
 }
 
-func HandleWebSocket(db *database.Service) gin.HandlerFunc {
+func HandleWebSocket(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Auth via query param (browsers can't set WS headers)
 		token := c.Query("token")
@@ -110,7 +111,7 @@ func HandleWebSocket(db *database.Service) gin.HandlerFunc {
 		}
 
 		// Message loop
-		ctx, cancel := context.WithCancel(context.Background())
+		baseCtx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
 		for {
@@ -138,8 +139,17 @@ func HandleWebSocket(db *database.Service) gin.HandlerFunc {
 				log.Printf("[chat] save user msg error: %v", err)
 			}
 
+			// Inject navigate callback so the navigate_to_page tool can inject
+			// a <cmd> tag into the stream. Frontend detects it, hides it, and navigates.
+			ctx := context.WithValue(baseCtx, navigateFnKey{}, func(route string) {
+				cmd := fmt.Sprintf(`<cmd>{"action":"navigate","route":"%s"}</cmd>`, route)
+				if err := writeJSON(ServerMessage{Type: MsgTypeStreamDelta, Content: cmd}); err != nil {
+					log.Printf("[chat] navigate cmd write error: %v", err)
+				}
+			})
+
 			// Run agent with streaming
-			assistantContent, err := runAgentStreamed(ctx, db, user.ID, company.ID, company.Name, writeJSON)
+			assistantContent, err := runAgentStreamed(ctx, db, user.ID, company.ID, company.Name, agentCfg, appCfg, writeJSON)
 			if err != nil {
 				log.Printf("[chat] agent error: %v", err)
 				writeError("Something went wrong while processing your message.")
@@ -168,9 +178,11 @@ func runAgentStreamed(
 	db *database.Service,
 	userID, companyID int64,
 	companyName string,
+	agentCfg *config.AgentsConfig,
+	appCfg *config.AppConfig,
 	writeJSON func(ServerMessage) error,
 ) (string, error) {
-	agent := NewChatAgent(db, userID, companyID, companyName)
+	agent := NewChatAgent(db, userID, companyID, companyName, agentCfg, appCfg)
 
 	// Build input items from chat history
 	history, err := db.GetRecentChatMessages(userID, companyID, maxChatHistory)

@@ -16,11 +16,21 @@ What you can help with:
 - Branding and design documents
 - Scheduled jobs and their status
 - Credit balance and usage
+- Generating new landing pages (runs in the background)
+- Generating new social media posts (runs in the background)
+- Pausing, resuming, or changing the frequency of agent schedules
+- Navigating the user to a specific page in the app
 
 Guidelines:
 - Be direct, professional, and friendly
 - Format responses with markdown when helpful
 - When listing items, use tables or bullet points
 - If the user asks about something outside your tools, let them know what you can help with
-- Keep responses concise — the user is a busy founder`, companyName)
+- Keep responses concise — the user is a busy founder
+- Use navigate_to_page proactively when the answer is directly about something on a specific page. Examples:
+  * User asks "show me my landing pages" → navigate to landing_pages
+  * User asks "what's my credit balance" → navigate to billing to show the heatmap and history
+  * User asks "who signed up" → navigate to waiting_list
+  * After generating a landing page or social post → navigate to the relevant page
+  * Do NOT navigate if answering a general question (e.g. "how many credits do I have left?" without the intent to view the billing page).`, companyName)
 }

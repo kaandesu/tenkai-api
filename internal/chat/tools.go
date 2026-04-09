@@ -2,12 +2,19 @@ package chat
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
+	"founders-toolkit-api/internal/landing"
+	"founders-toolkit-api/internal/social"
 	"time"
 
 	"github.com/nlpodyssey/openai-agents-go/agents"
 )
+
+// navigateFnKey is the context key for the navigate callback.
+type navigateFnKey struct{}
 
 // Lightweight response types — omit large fields (HTML, base64) from what the LLM sees.
 
@@ -93,7 +100,43 @@ type CreditInfo struct {
 	Credits int64 `json:"credits"`
 }
 
-func BuildChatTools(db *database.Service, userID, companyID int64) []agents.Tool {
+type GenerateResult struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+type UpdateScheduleResult struct {
+	Status     string `json:"status"`
+	AgentName  string `json:"agent_name"`
+	RunsPerDay int    `json:"runs_per_day,omitempty"`
+}
+
+type NavigateResult struct {
+	Route  string `json:"route"`
+	PageID string `json:"page_id"`
+}
+
+// Named arg types — required because invopop/jsonschema panics on anonymous non-empty structs.
+
+type NavigateArgs struct {
+	PageID string `json:"page_id" jsonschema:"enum=workspace,enum=dashboard,enum=billing,enum=landing_pages,enum=waiting_list,enum=docs,enum=docs_branding,enum=docs_design,enum=docs_preferences,enum=companies"`
+}
+
+type GenerateLandingPageArgs struct {
+	Idea string `json:"idea"`
+}
+
+type GenerateSocialPostArgs struct {
+	Platform string `json:"platform" jsonschema:"enum=linkedin,enum=twitter,enum=instagram"`
+}
+
+type UpdateScheduleArgs struct {
+	AgentName  string `json:"agent_name"`
+	Action     string `json:"action" jsonschema:"enum=pause,enum=resume,enum=set_frequency"`
+	RunsPerDay int    `json:"runs_per_day"`
+}
+
+func BuildChatTools(db *database.Service, userID, companyID int64, agentCfg *config.AgentsConfig, appCfg *config.AppConfig) []agents.Tool {
 	cid := fmt.Sprintf("%d", companyID)
 
 	return []agents.Tool{
@@ -275,5 +318,128 @@ func BuildChatTools(db *database.Service, userID, companyID int64) []agents.Tool
 				return CreditInfo{Credits: user.Credits}, nil
 			},
 		),
+
+		agents.NewFunctionTool(
+			"generate_landing_page",
+			"Kick off a new landing page generation for the company. Provide an optional idea or instruction to guide the design. Returns immediately — generation runs in the background (takes a few minutes). After calling this, navigate to landing_pages so the user can track progress.",
+			func(ctx context.Context, args GenerateLandingPageArgs) (GenerateResult, error) {
+				go landing.RunLandingPageGeneration(db, agentCfg, userID, companyID, args.Idea)
+				return GenerateResult{
+					Status:  "started",
+					Message: "Landing page generation started in the background.",
+				}, nil
+			},
+		),
+
+		agents.NewFunctionTool(
+			"generate_social_post",
+			"Kick off a new social media post generation for the company. Optional platform — defaults to linkedin. Returns immediately — generation runs in the background. After calling this, navigate to landing_pages so the user can see the post.",
+			func(ctx context.Context, args GenerateSocialPostArgs) (GenerateResult, error) {
+				go social.RunSocialPostGeneration(db, agentCfg, appCfg, userID, companyID, args.Platform)
+				return GenerateResult{
+					Status:  "started",
+					Message: "Social post generation started in the background.",
+				}, nil
+			},
+		),
+
+		agents.NewFunctionTool(
+			"update_agent_schedule",
+			"Change an agent's schedule. action: pause | resume | set_frequency. agent_name must exactly match an existing scheduled agent. runs_per_day is used for resume and set_frequency — set to 0 to keep current frequency.",
+			func(ctx context.Context, args UpdateScheduleArgs) (UpdateScheduleResult, error) {
+				jobs, err := db.GetScheduledJobsByCompany(cid, userID)
+				if err != nil {
+					return UpdateScheduleResult{}, fmt.Errorf("failed to fetch schedules: %w", err)
+				}
+
+				var jobID int64
+				var currentStatus string
+				var currentRPD int
+				found := false
+				for _, j := range jobs {
+					if j.AgentName == args.AgentName {
+						jobID = j.ID
+						currentStatus = j.Status
+						currentRPD = j.RunsPerDay
+						found = true
+						break
+					}
+				}
+				if !found {
+					return UpdateScheduleResult{}, fmt.Errorf("no schedule found for agent %q", args.AgentName)
+				}
+
+				updates := map[string]any{}
+
+				switch args.Action {
+				case "pause":
+					if currentStatus != "active" {
+						return UpdateScheduleResult{}, fmt.Errorf("agent schedule is not active (current status: %s)", currentStatus)
+					}
+					updates["status"] = "paused"
+
+				case "resume":
+					if currentStatus != "paused" && currentStatus != "paused_no_credits" {
+						return UpdateScheduleResult{}, fmt.Errorf("agent schedule is not paused (current status: %s)", currentStatus)
+					}
+					rpd := currentRPD
+					if args.RunsPerDay > 0 {
+						rpd = args.RunsPerDay
+						updates["runs_per_day"] = rpd
+					}
+					updates["status"] = "active"
+					updates["next_run_at"] = computeNextRun(rpd)
+
+				case "set_frequency":
+					if args.RunsPerDay <= 0 {
+						return UpdateScheduleResult{}, fmt.Errorf("runs_per_day must be > 0 for set_frequency")
+					}
+					updates["runs_per_day"] = args.RunsPerDay
+					updates["next_run_at"] = computeNextRun(args.RunsPerDay)
+
+				default:
+					return UpdateScheduleResult{}, fmt.Errorf("unknown action %q — use pause, resume, or set_frequency", args.Action)
+				}
+
+				if err := db.UpdateScheduledJob(jobID, updates); err != nil {
+					return UpdateScheduleResult{}, fmt.Errorf("failed to update schedule: %w", err)
+				}
+
+				rpd := currentRPD
+				if args.RunsPerDay > 0 {
+					rpd = args.RunsPerDay
+				}
+				return UpdateScheduleResult{
+					Status:     args.Action + "d",
+					AgentName:  args.AgentName,
+					RunsPerDay: rpd,
+				}, nil
+			},
+		),
+
+		agents.NewFunctionTool(
+			"navigate_to_page",
+			"Navigate the user's browser to a specific page. Only use when the user explicitly asks, or right after completing an action where going there is the obvious next step. Available page IDs: workspace, dashboard, billing, landing_pages, waiting_list, docs, docs_branding, docs_design, docs_preferences, companies",
+			func(ctx context.Context, args NavigateArgs) (NavigateResult, error) {
+				route, ok := config.PageRoutes()[args.PageID]
+				if !ok {
+					return NavigateResult{}, fmt.Errorf("unknown page_id %q", args.PageID)
+				}
+				if fn, ok := ctx.Value(navigateFnKey{}).(func(string)); ok {
+					fn(route)
+				}
+				return NavigateResult{Route: route, PageID: args.PageID}, nil
+			},
+		),
 	}
+}
+
+// computeNextRun returns the next run time given a runs-per-day frequency.
+// Duplicated here to avoid importing the schedule package (circular dep).
+func computeNextRun(runsPerDay int) time.Time {
+	if runsPerDay <= 0 {
+		runsPerDay = 1
+	}
+	interval := 24 * time.Hour / time.Duration(runsPerDay)
+	return time.Now().Add(interval)
 }
