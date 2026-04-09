@@ -1,17 +1,34 @@
-# Simple Makefile for a Go project
+# Simple Makefile for a Go project with multiple binaries
 
-# Build the application
+BINS := api scheduler
+
+# Default target
 all: build test
 
+# Build all binaries
 build:
-	@echo "Building..."
-	
-	
-	@go build -o main cmd/api/main.go
+	@echo "Building binaries..."
+	@go build -o api ./cmd/api
+	@go build -o scheduler ./cmd/scheduler
 
-# Run the application
-run:
+# Run both binaries: API first, then Scheduler
+run: build
+	@echo "Starting API..."
+	@./api &          # Run API in background
+	@API_PID=$$!
+	@sleep 2              # Give API a moment to start
+	@echo "Starting Scheduler..."
+	@./scheduler      # Run Scheduler in foreground
+	@kill $$API_PID       # Stop API when Scheduler exits
+
+# Run API only
+run-api:
 	@go run cmd/api/main.go
+
+# Run Scheduler only
+run-scheduler:
+	@go run cmd/scheduler/main.go
+
 # Create DB container
 docker-run:
 	@if docker compose up --build 2>/dev/null; then \
@@ -34,31 +51,32 @@ docker-down:
 test:
 	@echo "Testing..."
 	@go test ./... -v
-# Integrations Tests for the application
+
+# Integration Tests for the application
 itest:
 	@echo "Running integration tests..."
 	@go test ./internal/database -v
 
-# Clean the binary
+# Clean binaries
 clean:
 	@echo "Cleaning..."
-	@rm -f main
+	@rm -f $(BINS)
 
 # Live Reload
 watch:
 	@if command -v air > /dev/null; then \
+        air; \
+        echo "Watching...";\
+    else \
+        read -p "Go's 'air' is not installed. Install it? [Y/n] " choice; \
+        if [ "$$choice" != "n" ] && [ "$$choice" != "N" ]; then \
+            go install github.com/air-verse/air@latest; \
             air; \
             echo "Watching...";\
         else \
-            read -p "Go's 'air' is not installed on your machine. Do you want to install it? [Y/n] " choice; \
-            if [ "$$choice" != "n" ] && [ "$$choice" != "N" ]; then \
-                go install github.com/air-verse/air@latest; \
-                air; \
-                echo "Watching...";\
-            else \
-                echo "You chose not to install air. Exiting..."; \
-                exit 1; \
-            fi; \
-        fi
+            echo "You chose not to install air. Exiting..."; \
+            exit 1; \
+        fi; \
+    fi
 
-.PHONY: all build run test clean watch docker-run docker-down itest
+.PHONY: all build run run-api run-scheduler test clean watch docker-run docker-down itest
