@@ -48,7 +48,7 @@ func (s *Server) registerRoutes() {
 	}
 
 	// WebSocket chat — auth handled inside the handler via query param
-	s.router.GET("/ws/chat", chat.HandleWebSocket(s.db))
+	s.router.GET("/ws/chat", chat.HandleWebSocket(s.db, s.agentCfg, s.appCfg))
 
 	// DEBUG ONLY — remove before deploying to production
 	s.router.GET("/debug/run-prompt", landing.DoNotUseOnlyForDebug(s.db))
