@@ -1,5 +1,5 @@
 user:
-  starting_credits: 150
+  starting_credits: 1000
 
 auth:
   access_token_expiry_minutes: 15
