@@ -20,13 +20,21 @@ import (
 )
 
 func (s *Server) setupMiddlewares() {
-	origin := "https://trykampai.agentcompany.cloud"
+	origins := []string{
+		"https://trykampai.agentcompany.cloud",
+		"https://agentcompany.cloud",
+		"https://kampai.dev",
+		"https://app.kampai.dev",
+		"https://demo.kampai.dev",
+		"https://try.kampai.dev",
+	}
+
 	if os.Getenv("APP_ENV") == "development" {
-		origin = "*"
+		origins = []string{"*"}
 	}
 
 	s.router.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{origin},
+		AllowOrigins:     origins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "*"},
 		AllowHeaders:     []string{"Authorization", "Content-Type", "*"},
 		AllowCredentials: true,
