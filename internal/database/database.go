@@ -214,11 +214,43 @@ func (s *Service) GetLatestLandingPageByCompany(companyID string, userID int64) 
 	return lp, err
 }
 
+func (s *Service) GetLatestPublishedLandingPage(companyID string, userID int64) (models.LandingPage, error) {
+	var lp models.LandingPage
+	err := s.DB.Where("company_id = ? AND user_id = ? AND published = true", companyID, userID).
+		Order("published_at DESC").
+		First(&lp).Error
+	return lp, err
+}
+
+func (s *Service) CountSocialMediaPostsByCompany(companyID string, userID int64) (int64, error) {
+	var count int64
+	err := s.DB.Model(&models.SocialMediaPost{}).
+		Where("company_id = ? AND user_id = ? AND status = 'completed'", companyID, userID).
+		Count(&count).Error
+	return count, err
+}
+
+func (s *Service) CountLandingPagesByCompany(companyID string, userID int64) (int64, error) {
+	var count int64
+	err := s.DB.Model(&models.LandingPage{}).
+		Where("company_id = ? AND user_id = ? AND status = 'completed'", companyID, userID).
+		Count(&count).Error
+	return count, err
+}
+
+func (s *Service) CountWaitingListByCompany(companyID string, userID int64) (int64, error) {
+	var count int64
+	err := s.DB.Model(&models.WaitingListEntry{}).
+		Where("company_id = ? AND user_id = ?", companyID, userID).
+		Count(&count).Error
+	return count, err
+}
+
 func (s *Service) GetLandingPagesByCompany(companyID string, userID int64) ([]models.LandingPageEntry, error) {
 	var entries []models.LandingPageEntry
 	err := s.DB.Model(&models.LandingPage{}).
 		Select("id, created_at, html, status, published, slug, published_at").
-		Where("company_id = ? AND user_id = ?", companyID, userID).
+		Where("company_id = ? AND user_id = ? AND status != 'failed'", companyID, userID).
 		Order("created_at DESC").
 		Find(&entries).Error
 	return entries, err
@@ -305,6 +337,14 @@ func (s *Service) FinalizeSocialMediaPost(id int64, title, caption, imagePrompt,
 		}).Error
 }
 
+func (s *Service) GetSocialMediaPostsByPlatform(companyID string, userID int64, platform string) ([]models.SocialMediaPost, error) {
+	var posts []models.SocialMediaPost
+	err := s.DB.Where("company_id = ? AND user_id = ? AND platform = ? AND status != 'failed'", companyID, userID, platform).
+		Order("created_at DESC").
+		Find(&posts).Error
+	return posts, err
+}
+
 func (s *Service) GetSocialMediaPostsByCompany(companyID string, userID int64) ([]models.SocialMediaPost, error) {
 	var posts []models.SocialMediaPost
 	err := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID).
@@ -316,6 +356,37 @@ func (s *Service) GetSocialMediaPostsByCompany(companyID string, userID int64) (
 func (s *Service) GetSocialMediaPostByID(postID, companyID string, userID int64) (models.SocialMediaPost, error) {
 	var post models.SocialMediaPost
 	err := s.DB.Where("id = ? AND company_id = ? AND user_id = ?", postID, companyID, userID).First(&post).Error
+	return post, err
+}
+
+func (s *Service) SetTweetID(postID int64, tweetID string, postedAt time.Time) error {
+	return s.DB.Model(&models.SocialMediaPost{}).
+		Where("id = ?", postID).
+		Updates(map[string]any{
+			"tweet_id":  tweetID,
+			"posted_at": postedAt,
+		}).Error
+}
+
+func (s *Service) CountTwitterPostsByCompany(companyID string, userID int64) (int64, error) {
+	var count int64
+	err := s.DB.Model(&models.SocialMediaPost{}).
+		Where("company_id = ? AND user_id = ? AND platform = ?", companyID, userID, "twitter").
+		Count(&count).Error
+	return count, err
+}
+
+func (s *Service) GetTwitterPostsByCompany(companyID string, userID int64) ([]models.SocialMediaPost, error) {
+	var posts []models.SocialMediaPost
+	err := s.DB.Where("company_id = ? AND user_id = ? AND platform = ?", companyID, userID, "twitter").
+		Order("created_at DESC").
+		Find(&posts).Error
+	return posts, err
+}
+
+func (s *Service) GetTwitterPostByID(postID, companyID string, userID int64) (models.SocialMediaPost, error) {
+	var post models.SocialMediaPost
+	err := s.DB.Where("id = ? AND company_id = ? AND user_id = ? AND platform = ?", postID, companyID, userID, "twitter").First(&post).Error
 	return post, err
 }
 
