@@ -15,13 +15,14 @@ type AiModel struct {
 }
 
 type AgentConfig struct {
-	Name       string  `yaml:"name"`
-	Title      string  `yaml:"title"`
-	Status     string  `yaml:"status"`
-	Cost       int     `yaml:"cost"`
-	Operation  string  `yaml:"operation"`
-	RunsPerDay int     `yaml:"runs_per_day"`
-	Model      AiModel `yaml:"model"`
+	Name         string  `yaml:"name"`
+	Title        string  `yaml:"title"`
+	Status       string  `yaml:"status"`
+	Cost         int     `yaml:"cost"`
+	Operation    string  `yaml:"operation"`
+	RunsPerDay   int     `yaml:"runs_per_day"`
+	SystemPrompt string  `yaml:"system_prompt"`
+	Model        AiModel `yaml:"model"`
 }
 
 type AgentsConfig struct {
