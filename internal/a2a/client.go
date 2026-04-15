@@ -55,7 +55,7 @@ func CallOrchestrator(planType, idea, brandingDoc string) (string, error) {
 	return fmt.Sprintf("%+v", resp), nil
 }
 
-func CallSocialAgent(planID, plan, brandingDoc, companyID, platform string) (string, error) {
+func CallSocialAgent(planID, plan, brandingDoc, companyStats, companyID, platform, dayNumber string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
@@ -73,18 +73,70 @@ func CallSocialAgent(planID, plan, brandingDoc, companyID, platform string) (str
 		return "", fmt.Errorf("create social agent client: %w", err)
 	}
 
-	var input string
-	if brandingDoc != "" {
-		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\nPLATFORM:%s\n---BRANDING---\n%s\n---PLAN---\n%s", planID, companyID, platform, brandingDoc, plan)
-	} else {
-		input = fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\nPLATFORM:%s\n---PLAN---\n%s", planID, companyID, platform, plan)
+	input := fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\nPLATFORM:%s\n", planID, companyID, platform)
+	if dayNumber != "" {
+		input += fmt.Sprintf("DAY_NUMBER:%s\n", dayNumber)
 	}
-	log.Printf("[a2a] sending social post request (plan_id=%s, company_id=%s, platform=%s, %d chars total)", planID, companyID, platform, len(input))
+	if brandingDoc != "" {
+		input += fmt.Sprintf("---BRANDING---\n%s\n", brandingDoc)
+	}
+	if companyStats != "" {
+		input += fmt.Sprintf("---COMPANY_STATS---\n%s\n", companyStats)
+	}
+	input += fmt.Sprintf("---PLAN---\n%s", plan)
+
+	log.Printf("[a2a] sending social post request (plan_id=%s, company_id=%s, platform=%s, day=%s, %d chars total)", planID, companyID, platform, dayNumber, len(input))
 
 	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: input})
 	resp, err := client.SendMessage(ctx, &a2a.MessageSendParams{Message: msg})
 	if err != nil {
 		return "", fmt.Errorf("send message to social agent: %w", err)
+	}
+
+	switch v := resp.(type) {
+	case *a2a.Message:
+		if len(v.Parts) > 0 {
+			if tp, ok := v.Parts[0].(a2a.TextPart); ok {
+				return tp.Text, nil
+			}
+		}
+	}
+	return fmt.Sprintf("%+v", resp), nil
+}
+
+func CallTwitterAgent(planID, plan, brandingDoc, companyStats, companyID, platform, dayNumber string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", TwitterAgentPort)
+	log.Printf("[a2a] resolving twitter agent card at %s", baseURL)
+
+	card, err := agentcard.DefaultResolver.Resolve(ctx, baseURL)
+	if err != nil {
+		return "", fmt.Errorf("resolve twitter agent card: %w", err)
+	}
+
+	httpClient := &http.Client{Timeout: 10 * time.Minute}
+	client, err := a2aclient.NewFromCard(ctx, card, a2aclient.WithJSONRPCTransport(httpClient))
+	if err != nil {
+		return "", fmt.Errorf("create twitter agent client: %w", err)
+	}
+
+	input := fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\nPLATFORM:%s\nDAY_NUMBER:%s\n", planID, companyID, platform, dayNumber)
+	if brandingDoc != "" {
+		input += fmt.Sprintf("---BRANDING---\n%s\n", brandingDoc)
+	}
+	if companyStats != "" {
+		input += fmt.Sprintf("---COMPANY_STATS---\n%s\n", companyStats)
+	}
+	input += fmt.Sprintf("---PLAN---\n%s", plan)
+
+	log.Printf("[a2a] sending twitter post request (plan_id=%s, company_id=%s, day=%s, %d chars total)", planID, companyID, dayNumber, len(input))
+
+	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: input})
+	resp, err := client.SendMessage(ctx, &a2a.MessageSendParams{Message: msg})
+	if err != nil {
+		return "", fmt.Errorf("send message to twitter agent: %w", err)
 	}
 
 	switch v := resp.(type) {
