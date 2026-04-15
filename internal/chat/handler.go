@@ -20,6 +20,15 @@ import (
 	"github.com/openai/openai-go/v2/responses"
 )
 
+var allowedOrigins = []string{
+	"https://trykampai.agentcompany.cloud",
+	"https://kampai.dev",
+	"https://agentcompany.cloud",
+	"https://app.kampai.dev",
+	"https://demo.kampai.dev",
+	"https://try.kampai.dev",
+}
+
 const maxChatHistory = 50
 
 var upgrader = websocket.Upgrader{
@@ -28,7 +37,12 @@ var upgrader = websocket.Upgrader{
 			return true
 		}
 		origin := r.Header.Get("Origin")
-		return origin == "https://trykampai.agentcompany.cloud"
+		for _, o := range allowedOrigins {
+			if o == origin {
+				return true
+			}
+		}
+		return false
 	},
 }
 

@@ -19,15 +19,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+var allowedOrigins = []string{
+	"https://trykampai.agentcompany.cloud",
+	"https://kampai.dev",
+	"https://agentcompany.cloud",
+	"https://app.kampai.dev",
+	"https://demo.kampai.dev",
+	"https://try.kampai.dev",
+}
+
 func (s *Server) setupMiddlewares() {
-	origins := []string{
-		"https://trykampai.agentcompany.cloud",
-		"https://agentcompany.cloud",
-		"https://kampai.dev",
-		"https://app.kampai.dev",
-		"https://demo.kampai.dev",
-		"https://try.kampai.dev",
-	}
+	origins := allowedOrigins
 
 	if os.Getenv("APP_ENV") == "development" {
 		origins = []string{"*"}
