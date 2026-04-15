@@ -120,6 +120,7 @@ func (s *Server) registerRoutes() {
 	{
 		userGroup.GET("/me/credits", users.GetUserCredits(s.db))
 		userGroup.GET("/me/credit-summary", actions.GetCreditSummary(s.db))
+		userGroup.POST("/me/top-up", credits.SaveTopUpRequest(s.db))
 	}
 
 	internalGroup := s.router.Group("/internal")

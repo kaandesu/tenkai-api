@@ -543,6 +543,14 @@ func (s *Service) TrimChatMessages(userID, companyID int64, keepN int) error {
 		)`, userID, companyID, userID, companyID, keepN).Error
 }
 
+func (s *Service) UpsertTopUpRequest(req *models.TopUpRequest) error {
+	return s.DB.Exec(`
+		INSERT INTO top_up_requests (user_id, amount, created_at, updated_at)
+		VALUES (?, ?, NOW(), NOW())
+		ON CONFLICT (user_id) DO UPDATE SET amount = EXCLUDED.amount, updated_at = NOW()
+	`, req.UserID, req.Amount).Error
+}
+
 func (s *Service) GetAgentActionsByCompany(companyID string, userID int64, limit int) ([]models.AgentAction, error) {
 	var actions []models.AgentAction
 	err := s.DB.
