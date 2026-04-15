@@ -34,6 +34,9 @@ func (s *Server) setupMiddlewares() {
 }
 
 func (s *Server) registerRoutes() {
+	// Subdomain-based landing page serving — must come first
+	s.router.Use(landing.ServePageFromSubdomain(s.db))
+
 	s.router.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})

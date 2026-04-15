@@ -354,3 +354,49 @@ func ServePage(db *database.Service) gin.HandlerFunc {
 		c.String(http.StatusOK, lp.HTML)
 	}
 }
+
+// ServePageFromSubdomain is a middleware that checks if the request is coming
+// from a subdomain and serves the matching published landing page inline,
+// keeping the subdomain URL intact. Skips non-subdomain hosts and passes
+// through to normal routing otherwise.
+func ServePageFromSubdomain(db *database.Service) gin.HandlerFunc {
+	baseDomain := os.Getenv("BASE_DOMAIN") // e.g. "yourdomain.com"
+
+	return func(c *gin.Context) {
+		if baseDomain == "" {
+			c.Next()
+			return
+		}
+
+		host := c.Request.Host
+		// Strip port if present (e.g. localhost:8080)
+		if idx := strings.LastIndex(host, ":"); idx != -1 {
+			host = host[:idx]
+		}
+
+		// Must end with .baseDomain and have something before it
+		suffix := "." + baseDomain
+		if !strings.HasSuffix(host, suffix) {
+			c.Next()
+			return
+		}
+
+		subdomain := strings.TrimSuffix(host, suffix)
+		// Ignore empty, www, or api subdomains
+		if subdomain == "" || subdomain == "www" || subdomain == "api" {
+			c.Next()
+			return
+		}
+
+		lp, err := db.GetLandingPageBySlug(subdomain)
+		if err != nil || !lp.Published {
+			c.Status(http.StatusNotFound)
+			c.Abort()
+			return
+		}
+
+		c.Header("Content-Type", "text/html; charset=utf-8")
+		c.String(http.StatusOK, lp.HTML)
+		c.Abort()
+	}
+}
