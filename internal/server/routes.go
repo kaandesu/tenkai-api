@@ -9,6 +9,7 @@ import (
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/credits"
 	"founders-toolkit-api/internal/landing"
+	"founders-toolkit-api/internal/marketplace"
 	"founders-toolkit-api/internal/schedule"
 	"founders-toolkit-api/internal/social"
 	"founders-toolkit-api/internal/users"
@@ -140,6 +141,13 @@ func (s *Server) registerRoutes() {
 		actionGroup.GET("/paginated", actions.GetActionsPaginated(s.db))
 	}
 
+	marketplaceGroup := s.router.Group("/marketplace")
+	marketplaceGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		marketplaceGroup.GET("", marketplace.ListAgents(s.db, s.agentCfg))
+		marketplaceGroup.POST("/:agentId/hire", marketplace.HireAgent(s.db, s.agentCfg))
+	}
+
 	adminGroup := s.router.Group("/admin")
 	adminGroup.Use(auth.AuthenticateUser(s.db))
 	adminGroup.Use(admin.RequireAdmin())
@@ -159,5 +167,7 @@ func (s *Server) registerRoutes() {
 		adminGroup.GET("/stats", admin.GetStats(s.db))
 		adminGroup.GET("/top-up-requests", admin.ListTopUpRequests(s.db))
 		adminGroup.GET("/kampai-waiting-list", waitinglist.ListKampai(s.db))
+		adminGroup.GET("/marketplace", admin.ListMarketplaceAgents(s.db, s.agentCfg))
+		adminGroup.PATCH("/marketplace/:agentId/:field", admin.ToggleMarketplaceAgent(s.db))
 	}
 }
