@@ -78,6 +78,7 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 			"access_token":  accessToken,
 			"refresh_token": refreshToken,
 			"expires_in":    appCfg.Auth.AccessTokenExpiryMinutes * 60,
+			"role":          user.Role,
 		}
 
 		if body.Onboard != nil {
@@ -180,6 +181,7 @@ func Login(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
 				"access_token":  accessToken,
 				"refresh_token": refreshToken,
 				"expires_in":    appCfg.Auth.AccessTokenExpiryMinutes * 60,
+				"role":          user.Role,
 			})
 	}
 }
@@ -217,6 +219,7 @@ func RefreshAccessToken(db *database.Service, appCfg *config.AppConfig) gin.Hand
 			gin.H{
 				"access_token": accessToken,
 				"expires_in":   appCfg.Auth.AccessTokenExpiryMinutes * 60,
+				"role":         user.Role,
 			})
 	}
 }
