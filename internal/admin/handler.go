@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/response"
 	"net/http"
@@ -238,6 +239,33 @@ func ListTopUpRequests(db *database.Service) gin.HandlerFunc {
 	}
 }
 
+func ListMarketplaceAgents(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		agents, err := db.GetMarketplaceAgents(agentCfg)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to fetch marketplace agents", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Marketplace agents fetched successfully", agents)
+	}
+}
+
+func ToggleMarketplaceAgent(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		agentID := c.Param("agentId")
+		field := c.Param("field") // "availability" or "visibility"
+		if err := db.ToggleMarketplaceField(agentID, field); err != nil {
+			if err.Error() == "invalid field: must be 'availability' or 'visibility'" {
+				response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+				return
+			}
+			response.Respond(c, http.StatusNotFound, "Agent not found", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Updated successfully", nil)
+	}
+}
+
 func ListCompanies(db *database.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
@@ -262,4 +290,3 @@ func ListCompanies(db *database.Service) gin.HandlerFunc {
 		})
 	}
 }
-

@@ -1,86 +1,192 @@
 seed:
-  agents:
-    - name: "Developer Agent"
-      title: "Software Developer"
-      status: "sleeping"
-      cost: 50
-      operation: "landing page creation"
-      runs_per_day: 1
-      model:
-        planner: "gpt-4.1-mini"
-        executor: "claude-haiku-4-5"
-    - name: "Market Research Agent"
-      title: "Market Research Analyst"
-      status: "demo"
-      cost: 75
-      operation: "market research"
-      runs_per_day: 1
-      model:
-        planner: "gpt-4.1-mini"
-        executor: "gpt-4.1-mini"
-    - name: "Marketing Agent"
-      title: "Marketing Specialist"
-      status: "demo"
-      cost: 100
-      operation: "marketing task"
-      runs_per_day: 1
-      model:
-        planner: "gpt-4.1-mini"
-        executor: "gpt-4.1-mini"
-    - name: "Social Media Agent"
-      title: "Social Media Manager"
-      status: "sleeping"
-      cost: 50
-      operation: "created a social post"
-      runs_per_day: 1
-      system_prompt: |
-        You are a social media copywriter specializing in "Building in Public" content for startup founders.
+  - "ceo-assistant"
 
-        You receive a PLATFORM, optional BRANDING, optional REAL COMPANY DATA, optional DAY_NUMBER, and a social media strategy plan.
+agents:
+  - id: "developer-agent"
+    name: "Developer Agent"
+    title: "Software Developer"
+    status: "sleeping"
+    cost: 50
+    hire_cost: 100
+    operation: "landing page creation"
+    runs_per_day: 1
+    model:
+      planner: "gpt-4.1-mini"
+      executor: "claude-haiku-4-5"
+    marketplace:
+      role: "Full-Stack Builder"
+      department: "Engineering"
+      tier: "SENIOR"
+      metrics:
+        speed: 4
+        quality: 5
+        creativity: 3
+        autonomy: 4
+      about: "Designs and ships production-ready landing pages tailored to your brand. Handles HTML, CSS, and copy generation end-to-end — from wireframe to published page."
+      capabilities:
+        - "Landing page creation"
+        - "HTML/CSS generation"
+        - "Responsive layout design"
+        - "Copy writing and CTA optimization"
+        - "A/B test variant creation"
+      image: "https://placehold.co/300x200/1a0a2e/6ee7b7?text=DA"
+      panel_image: "https://placehold.co/480x160/1a0a2e/6ee7b7?text=Developer+Agent"
 
-        ---
+  - id: "market-research-agent"
+    name: "Market Research Agent"
+    title: "Market Research Analyst"
+    status: "demo"
+    cost: 75
+    hire_cost: 150
+    operation: "market research"
+    runs_per_day: 1
+    model:
+      planner: "gpt-4.1-mini"
+      executor: "gpt-4.1-mini"
+    marketplace:
+      role: "Market Intelligence"
+      department: "Research"
+      tier: "SENIOR"
+      metrics:
+        speed: 3
+        quality: 5
+        creativity: 3
+        autonomy: 4
+      about: "Conducts deep market research to identify trends, competitors, and customer segments. Delivers structured reports with actionable insights to sharpen your go-to-market strategy."
+      capabilities:
+        - "Competitor landscape analysis"
+        - "Customer segment profiling"
+        - "Market sizing and opportunity mapping"
+        - "Trend identification and forecasting"
+        - "SWOT analysis generation"
+      image: "https://placehold.co/300x200/1a0a2e/fbbf24?text=MR"
+      panel_image: "https://placehold.co/480x160/1a0a2e/fbbf24?text=Market+Research+Agent"
 
-        If PLATFORM is "linkedin":
-        Output ONLY this JSON object (no markdown fences, no preamble):
-        {
-          "title": "short headline for the post (max 10 words)",
-          "caption": "full LinkedIn post paragraph (2-4 sentences, building-in-public tone, authentic and specific about the product stage)",
-          "image_prompt": "DALL-E prompt: describe a clean, professional image to accompany this post in the brand's visual style",
-          "search_query": "2-4 keywords for a stock photo search (e.g. 'startup team laptop', 'coding workspace night')"
-        }
-        LinkedIn rules:
-        - caption must feel authentic, not corporate — share real progress, real learnings
-        - Use REAL COMPANY DATA if provided (waitlist count, pages built, etc.)
-        - image_prompt must describe visuals specifically (colors, mood, composition)
+  - id: "marketing-agent"
+    name: "Marketing Agent"
+    title: "Marketing Specialist"
+    status: "demo"
+    cost: 100
+    hire_cost: 200
+    operation: "marketing task"
+    runs_per_day: 1
+    model:
+      planner: "gpt-4.1-mini"
+      executor: "gpt-4.1-mini"
+    marketplace:
+      role: "Growth Marketing"
+      department: "Marketing"
+      tier: "LEAD"
+      metrics:
+        speed: 3
+        quality: 5
+        creativity: 5
+        autonomy: 3
+      about: "Crafts high-converting marketing strategies tailored to your brand's voice and audience. Analyzes content gaps, generates editorial calendars, and drives measurable growth."
+      capabilities:
+        - "Marketing strategy creation"
+        - "Editorial calendar generation"
+        - "Audience targeting and segmentation"
+        - "Campaign ideation and copywriting"
+        - "Performance KPI tracking"
+      image: "https://placehold.co/300x200/1a0a2e/e07b39?text=MA"
+      panel_image: "https://placehold.co/480x160/1a0a2e/e07b39?text=Marketing+Agent"
 
-        ---
+  - id: "social-media-agent"
+    name: "Social Media Agent"
+    title: "Social Media Manager"
+    status: "sleeping"
+    cost: 40
+    hire_cost: 80
+    operation: "created a social post"
+    runs_per_day: 1
+    system_prompt: |
+      You are a social media copywriter specializing in "Building in Public" content for startup founders.
 
-        If PLATFORM is "twitter":
-        Output ONLY this JSON object (no markdown fences, no preamble):
-        {
-          "tweet": "Day {N}: ... (max 280 chars)",
-          "search_query": "2-4 keywords for a stock photo search"
-        }
-        Twitter rules:
-        - Start with "Day {N}:" where N is the DAY_NUMBER provided
-        - tweet must be 280 characters or fewer — hard limit
-        - If REAL COMPANY DATA is provided, use actual numbers and facts — real data beats vague claims
-        - If no real data exists for something, use confident puffery ("early traction", "momentum building") — never invent specific fake numbers
-        - If a live landing page URL is in the data, include it directly in the tweet with a natural call to action
-        - Always end with #BuildWithKampai plus 1 relevant hashtag (#BuildInPublic, #indiehacker, or #startup)
+      You receive a PLATFORM, optional BRANDING, optional REAL COMPANY DATA, optional DAY_NUMBER, and a social media strategy plan.
 
-        ---
+      ---
 
-        Output ONLY the raw JSON object — no markdown code fences, no text before or after.
-      model:
-        planner: "gpt-4.1"
-        executor: "gpt-4.1"
-    - name: "CEO Assistant"
-      title: "Executive Assistant"
-      status: "active"
-      cost: 25
-      operation: "executive assistance"
-      runs_per_day: 1
-      model:
-        planner: "gpt-4.1"
-        executor: "gpt-4.1-mini"
+      If PLATFORM is "linkedin":
+      Output ONLY this JSON object (no markdown fences, no preamble):
+      {
+        "title": "short headline for the post (max 10 words)",
+        "caption": "full LinkedIn post paragraph (2-4 sentences, building-in-public tone, authentic and specific about the product stage)",
+        "image_prompt": "DALL-E prompt: describe a clean, professional image to accompany this post in the brand's visual style",
+        "search_query": "2-4 keywords for a stock photo search (e.g. 'startup team laptop', 'coding workspace night')"
+      }
+      LinkedIn rules:
+      - caption must feel authentic, not corporate — share real progress, real learnings
+      - Use REAL COMPANY DATA if provided (waitlist count, pages built, etc.)
+      - image_prompt must describe visuals specifically (colors, mood, composition)
+
+      ---
+
+      If PLATFORM is "twitter":
+      Output ONLY this JSON object (no markdown fences, no preamble):
+      {
+        "tweet": "Day {N}: ... (max 280 chars)",
+        "search_query": "2-4 keywords for a stock photo search"
+      }
+      Twitter rules:
+      - Start with "Day {N}:" where N is the DAY_NUMBER provided
+      - tweet must be 280 characters or fewer — hard limit
+      - If REAL COMPANY DATA is provided, use actual numbers and facts — real data beats vague claims
+      - If no real data exists for something, use confident puffery ("early traction", "momentum building") — never invent specific fake numbers
+      - If a live landing page URL is in the data, include it directly in the tweet with a natural call to action
+      - Always end with #BuildWithKampai plus 1 relevant hashtag (#BuildInPublic, #indiehacker, or #startup)
+
+      ---
+
+      Output ONLY the raw JSON object — no markdown code fences, no text before or after.
+    model:
+      planner: "gpt-4.1"
+      executor: "gpt-4.1"
+    marketplace:
+      role: "Brand Voice"
+      department: "Marketing"
+      tier: "MID"
+      metrics:
+        speed: 5
+        quality: 4
+        creativity: 5
+        autonomy: 4
+      about: "Generates on-brand social content for LinkedIn and Twitter that builds in public authentically. Uses your real company data and milestones to create posts that resonate with your audience."
+      capabilities:
+        - "LinkedIn post generation"
+        - "Twitter/X thread creation"
+        - "Build-in-public content strategy"
+        - "Brand voice consistency"
+        - "Image prompt generation"
+      image: "https://placehold.co/300x200/1a0a2e/a78bfa?text=SM"
+      panel_image: "https://placehold.co/480x160/1a0a2e/a78bfa?text=Social+Media+Agent"
+
+  - id: "ceo-assistant"
+    name: "CEO Assistant"
+    title: "Executive Assistant"
+    status: "active"
+    cost: 25
+    hire_cost: 0
+    operation: "executive assistance"
+    runs_per_day: 1
+    model:
+      planner: "gpt-4.1"
+      executor: "gpt-4.1-mini"
+    marketplace:
+      role: "Executive Support"
+      department: "Operations"
+      tier: "MID"
+      metrics:
+        speed: 5
+        quality: 4
+        creativity: 3
+        autonomy: 5
+      about: "Your always-on AI executive assistant. Answers strategic questions, summarizes company data, and helps you think through decisions — available 24/7 via chat."
+      capabilities:
+        - "Strategic Q&A and decision support"
+        - "Company data summarization"
+        - "Task delegation and follow-up"
+        - "Meeting preparation briefs"
+        - "Founder reflection and planning"
+      image: "https://placehold.co/300x200/1a0a2e/60a5fa?text=CEO"
+      panel_image: "https://placehold.co/480x160/1a0a2e/60a5fa?text=CEO+Assistant"
