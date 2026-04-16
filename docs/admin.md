@@ -1,0 +1,457 @@
+# Admin API
+
+All admin endpoints are under the `/admin` route group. They require:
+
+1. A valid Bearer JWT token (`Authorization: Bearer <token>`)
+2. The authenticated user's `role` must be `"admin"`
+
+Any request that is unauthenticated returns **401**. Any authenticated non-admin request returns **403**.
+
+---
+
+## Common response envelope
+
+Every endpoint returns JSON in this shape:
+
+```json
+{
+  "message": "Human-readable result",
+  "data": { ... }
+}
+```
+
+---
+
+## Users
+
+### List all users
+
+```
+GET /admin/users
+```
+
+**Query params**
+
+| Param | Type | Default | Notes |
+|-------|------|---------|-------|
+| `page` | integer | 1 | 1-based page number |
+| `page_size` | integer | 20 | Max 100 |
+| `search` | string | — | Case-insensitive substring match on `email` |
+
+**Response 200**
+
+```json
+{
+  "message": "Users fetched successfully",
+  "data": {
+    "users": [
+      {
+        "id": 1,
+        "email": "alice@example.com",
+        "credits": 500,
+        "role": "user",
+        "run_background": false,
+        "created_at": "2026-04-01T10:00:00Z",
+        "updated_at": "2026-04-15T08:30:00Z"
+      }
+    ],
+    "total": 42,
+    "page": 1,
+    "page_size": 20
+  }
+}
+```
+
+> `password` is always omitted from user objects in all admin responses.
+
+---
+
+### Get a user
+
+```
+GET /admin/users/:id
+```
+
+**Response 200**
+
+```json
+{
+  "message": "User fetched successfully",
+  "data": {
+    "id": 1,
+    "email": "alice@example.com",
+    "credits": 500,
+    "role": "user",
+    "run_background": false,
+    "created_at": "2026-04-01T10:00:00Z",
+    "updated_at": "2026-04-15T08:30:00Z"
+  }
+}
+```
+
+**Errors**
+- `404` — user not found
+
+---
+
+### Delete a user
+
+```
+DELETE /admin/users/:id
+```
+
+Permanently deletes the user record.
+
+**Response 200**
+
+```json
+{
+  "message": "User deleted successfully",
+  "data": null
+}
+```
+
+**Errors**
+- `404` — user not found
+
+---
+
+### Set user credits
+
+```
+PATCH /admin/users/:id/credits
+```
+
+Sets the user's credit balance to an exact value.
+
+**Request body**
+
+```json
+{ "credits": 1000 }
+```
+
+**Response 200**
+
+```json
+{
+  "message": "Credits updated successfully",
+  "data": { ...user object... }
+}
+```
+
+**Errors**
+- `400` — `credits` field missing
+- `404` — user not found
+
+---
+
+### Toggle run_background
+
+```
+PATCH /admin/users/:id/run-background
+```
+
+**Request body**
+
+```json
+{ "run_background": true }
+```
+
+**Response 200**
+
+```json
+{
+  "message": "run_background updated successfully",
+  "data": { ...user object... }
+}
+```
+
+**Errors**
+- `400` — `run_background` field missing
+- `404` — user not found
+
+---
+
+### Change user role
+
+```
+PATCH /admin/users/:id/role
+```
+
+Promote to admin or demote to regular user.
+
+**Request body**
+
+```json
+{ "role": "admin" }
+```
+
+Accepted values: `"admin"`, `"user"`.
+
+**Response 200**
+
+```json
+{
+  "message": "Role updated successfully",
+  "data": { ...user object... }
+}
+```
+
+**Errors**
+- `400` — field missing or invalid value
+- `404` — user not found
+
+---
+
+## Companies
+
+### List all companies
+
+```
+GET /admin/companies
+```
+
+**Query params**
+
+| Param | Type | Default | Notes |
+|-------|------|---------|-------|
+| `page` | integer | 1 | 1-based page number |
+| `page_size` | integer | 20 | Max 100 |
+| `search` | string | — | Case-insensitive substring match on `name` |
+
+**Response 200**
+
+```json
+{
+  "message": "Companies fetched successfully",
+  "data": {
+    "companies": [
+      {
+        "id": 7,
+        "user_id": 1,
+        "name": "Acme Corp",
+        "description": "A startup building widgets",
+        "type": "saas",
+        "logo_url": "",
+        "landing_page_url": "",
+        "created_at": "2026-04-01T10:00:00Z",
+        "updated_at": "2026-04-10T09:00:00Z"
+      }
+    ],
+    "total": 480,
+    "page": 1,
+    "page_size": 20
+  }
+}
+```
+
+---
+
+## User sub-resources
+
+### Get user's companies
+
+```
+GET /admin/users/:id/companies
+```
+
+Returns all companies owned by the user.
+
+**Response 200**
+
+```json
+{
+  "message": "Companies fetched successfully",
+  "data": [
+    {
+      "id": 7,
+      "user_id": 1,
+      "name": "Acme Corp",
+      "description": "...",
+      "type": "saas",
+      "logo_url": "",
+      "landing_page_url": "",
+      "created_at": "2026-04-01T10:00:00Z",
+      "updated_at": "2026-04-10T09:00:00Z"
+    }
+  ]
+}
+```
+
+---
+
+### Get user's agents
+
+```
+GET /admin/users/:id/agents
+```
+
+Returns all custom agents created by the user.
+
+**Response 200**
+
+```json
+{
+  "message": "Agents fetched successfully",
+  "data": [
+    {
+      "id": 3,
+      "user_id": 1,
+      "name": "My Agent",
+      "description": "...",
+      "role": "developer",
+      "settings": {},
+      "configuration": {},
+      "created_at": "2026-04-02T11:00:00Z",
+      "updated_at": "2026-04-02T11:00:00Z"
+    }
+  ]
+}
+```
+
+---
+
+### Get user's landing pages
+
+```
+GET /admin/users/:id/landing-pages
+```
+
+Returns all landing pages generated by the user (across all companies), newest first.
+
+**Response 200**
+
+```json
+{
+  "message": "Landing pages fetched successfully",
+  "data": [
+    {
+      "id": 12,
+      "user_id": 1,
+      "company_id": 7,
+      "html": "<html>...</html>",
+      "status": "completed",
+      "published": true,
+      "slug": "acme-corp-abc123",
+      "published_at": "2026-04-12T14:00:00Z",
+      "created_at": "2026-04-12T13:55:00Z"
+    }
+  ]
+}
+```
+
+---
+
+### Get user's social media posts
+
+```
+GET /admin/users/:id/posts
+```
+
+Returns all social media posts generated by the user (across all companies), newest first.
+
+**Response 200**
+
+```json
+{
+  "message": "Posts fetched successfully",
+  "data": [
+    {
+      "id": 5,
+      "user_id": 1,
+      "company_id": 7,
+      "platform": "linkedin",
+      "title": "Product launch",
+      "caption": "We're live!",
+      "image_url": "https://...",
+      "status": "completed",
+      "created_at": "2026-04-14T09:00:00Z"
+    }
+  ]
+}
+```
+
+---
+
+### Get user's waiting list count
+
+```
+GET /admin/users/:id/waiting-list/count
+```
+
+Returns the total number of waiting list entries across all companies owned by the user.
+
+**Response 200**
+
+```json
+{
+  "message": "Waiting list count fetched successfully",
+  "data": { "count": 134 }
+}
+```
+
+---
+
+## System stats
+
+### Get platform statistics
+
+```
+GET /admin/stats
+```
+
+Aggregated platform-wide numbers.
+
+**Response 200**
+
+```json
+{
+  "message": "Stats fetched successfully",
+  "data": {
+    "total_users": 312,
+    "total_companies": 480,
+    "total_landing_pages": 1024,
+    "unique_waitlist_emails": 8761,
+    "total_credits_in_circulation": 245000,
+    "pending_top_up_requests": 7
+  }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `total_users` | All registered users |
+| `total_companies` | All companies across all users |
+| `total_landing_pages` | Completed landing pages only |
+| `unique_waitlist_emails` | Distinct email addresses across all waiting lists |
+| `total_credits_in_circulation` | Sum of `credits` across all users |
+| `pending_top_up_requests` | Unprocessed top-up requests |
+
+---
+
+## Top-up requests
+
+### List pending top-up requests
+
+```
+GET /admin/top-up-requests
+```
+
+Returns all pending credit top-up requests, newest first.
+
+**Response 200**
+
+```json
+{
+  "message": "Top-up requests fetched successfully",
+  "data": [
+    {
+      "user_id": 42,
+      "email": "bob@example.com",
+      "amount": 50.00,
+      "updated_at": "2026-04-15T12:00:00Z"
+    }
+  ]
+}
+```
+
