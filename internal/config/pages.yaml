@@ -23,22 +23,10 @@ pages:
     route: /landing-pages
     description: Landing page and social media content manager. Three sections — Generating (in-progress pages), Published (live pages), and Versions (all completed pages). Includes browser previews, LinkedIn post grid, publish dialog, and iteration support.
 
+  - id: marketplace
+    route: /marketplace
+    description: Hire your agent. Browse and recruit specialized AI agents across every department.
+
   - id: waiting_list
     route: /waitinglist
     description: Waiting list management interface. Table of signups from landing page forms with name, email, join date, and source URL. Includes hover cards with full entry details and email contact links.
-
-  - id: docs
-    route: /docs
-    description: Company documentation hub. Shows Branding, Design, and Preferences document cards. Entry point for viewing and editing all company documentation.
-
-  - id: docs_branding
-    route: /docs/branding
-    description: Branding document editor. Markdown editor and viewer for the company branding document covering brand voice, visual identity, color palette, and brand guidelines.
-
-  - id: docs_design
-    route: /docs/design
-    description: Design document editor. Markdown editor and viewer for UI/UX design guidelines, component specifications, and layout preferences used in landing page generation.
-
-  - id: docs_preferences
-    route: /docs/preference
-    description: Preferences document editor. Markdown editor and viewer for operational and AI generation preferences — how agents should behave and what to prioritize.

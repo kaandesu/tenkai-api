@@ -310,6 +310,18 @@ func (s *Service) GetWaitingListByCompany(companyID string, userID int64) ([]mod
 	return entries, err
 }
 
+func (s *Service) CreateKampaiWaitingListEntry(entry *models.KampaiWaitingListEntry) error {
+	return s.DB.Create(entry).Error
+}
+
+func (s *Service) GetKampaiWaitingList() ([]models.KampaiWaitingListEntry, error) {
+	var entries []models.KampaiWaitingListEntry
+	err := s.DB.Select("*").
+		Order("created_at DESC").
+		Find(&entries).Error
+	return entries, err
+}
+
 func (s *Service) GetAgentPlan(companyID string, userID int64, planType string) (models.AgentPlan, error) {
 	var plan models.AgentPlan
 	err := s.DB.Where("company_id = ? AND user_id = ? AND type = ?", companyID, userID, planType).First(&plan).Error
@@ -648,7 +660,6 @@ func (s *Service) GetAllTopUpRequests() ([]TopUpRequestWithEmail, error) {
 		Scan(&results).Error
 	return results, err
 }
-
 
 type AdminStats struct {
 	TotalUsers                int64 `json:"total_users"`

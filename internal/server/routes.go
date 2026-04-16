@@ -59,6 +59,7 @@ func (s *Server) registerRoutes() {
 	publicGroup := s.router.Group("/public")
 	{
 		publicGroup.POST("/waiting-list", waitinglist.Submit(s.db))
+		publicGroup.POST("/kampai-waiting-list", waitinglist.KampaiListSubmit(s.db))
 	}
 
 	// WebSocket chat — auth handled inside the handler via query param
@@ -157,5 +158,6 @@ func (s *Server) registerRoutes() {
 		adminGroup.GET("/companies", admin.ListCompanies(s.db))
 		adminGroup.GET("/stats", admin.GetStats(s.db))
 		adminGroup.GET("/top-up-requests", admin.ListTopUpRequests(s.db))
+		adminGroup.GET("/kampai-waiting-list", waitinglist.ListKampai(s.db))
 	}
 }
