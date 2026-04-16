@@ -2,6 +2,7 @@ package server
 
 import (
 	"founders-toolkit-api/internal/actions"
+	"founders-toolkit-api/internal/admin"
 	"founders-toolkit-api/internal/agents"
 	"founders-toolkit-api/internal/auth"
 	"founders-toolkit-api/internal/chat"
@@ -136,5 +137,25 @@ func (s *Server) registerRoutes() {
 	{
 		actionGroup.GET("", actions.GetAllActions(s.db))
 		actionGroup.GET("/paginated", actions.GetActionsPaginated(s.db))
+	}
+
+	adminGroup := s.router.Group("/admin")
+	adminGroup.Use(auth.AuthenticateUser(s.db))
+	adminGroup.Use(admin.RequireAdmin())
+	{
+		adminGroup.GET("/users", admin.ListUsers(s.db))
+		adminGroup.GET("/users/:id", admin.GetUser(s.db))
+		adminGroup.DELETE("/users/:id", admin.DeleteUser(s.db))
+		adminGroup.PATCH("/users/:id/credits", admin.UpdateUserCredits(s.db))
+		adminGroup.PATCH("/users/:id/run-background", admin.UpdateRunBackground(s.db))
+		adminGroup.PATCH("/users/:id/role", admin.UpdateUserRole(s.db))
+		adminGroup.GET("/users/:id/companies", admin.GetUserCompanies(s.db))
+		adminGroup.GET("/users/:id/agents", admin.GetUserAgents(s.db))
+		adminGroup.GET("/users/:id/landing-pages", admin.GetUserLandingPages(s.db))
+		adminGroup.GET("/users/:id/posts", admin.GetUserPosts(s.db))
+		adminGroup.GET("/users/:id/waiting-list/count", admin.GetUserWaitingListCount(s.db))
+		adminGroup.GET("/companies", admin.ListCompanies(s.db))
+		adminGroup.GET("/stats", admin.GetStats(s.db))
+		adminGroup.GET("/top-up-requests", admin.ListTopUpRequests(s.db))
 	}
 }

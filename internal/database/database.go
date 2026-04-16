@@ -561,3 +561,123 @@ func (s *Service) GetAgentActionsByCompany(companyID string, userID int64, limit
 		Find(&actions).Error
 	return actions, err
 }
+
+// --- Admin ---
+
+func (s *Service) GetAllUsersPaginated(page, pageSize int, search string) ([]models.User, int64, error) {
+	var users []models.User
+	var total int64
+	offset := (page - 1) * pageSize
+	q := s.DB.Model(&models.User{})
+	if search != "" {
+		q = q.Where("email ILIKE ?", "%"+search+"%")
+	}
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	err := q.Order("created_at DESC").Offset(offset).Limit(pageSize).Find(&users).Error
+	return users, total, err
+}
+
+func (s *Service) GetAllCompaniesPaginated(page, pageSize int, search string) ([]models.Company, int64, error) {
+	var companies []models.Company
+	var total int64
+	offset := (page - 1) * pageSize
+	q := s.DB.Model(&models.Company{})
+	if search != "" {
+		q = q.Where("name ILIKE ?", "%"+search+"%")
+	}
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	err := q.Order("created_at DESC").Offset(offset).Limit(pageSize).Find(&companies).Error
+	return companies, total, err
+}
+
+func (s *Service) AdminUpdateUser(userID int64, updates map[string]any) (models.User, error) {
+	var user models.User
+	if err := s.DB.First(&user, userID).Error; err != nil {
+		return user, err
+	}
+	err := s.DB.Model(&user).Updates(updates).Error
+	return user, err
+}
+
+func (s *Service) AdminDeleteUser(userID int64) error {
+	return s.DB.Delete(&models.User{}, userID).Error
+}
+
+func (s *Service) GetLandingPagesByUserID(userID int64) ([]models.LandingPage, error) {
+	var pages []models.LandingPage
+	err := s.DB.Where("user_id = ?", userID).Order("created_at DESC").Find(&pages).Error
+	return pages, err
+}
+
+func (s *Service) GetSocialMediaPostsByUserID(userID int64) ([]models.SocialMediaPost, error) {
+	var posts []models.SocialMediaPost
+	err := s.DB.Where("user_id = ?", userID).Order("created_at DESC").Find(&posts).Error
+	return posts, err
+}
+
+func (s *Service) GetWaitingListCountByUserID(userID int64) (int64, error) {
+	var count int64
+	err := s.DB.Model(&models.WaitingListEntry{}).Where("user_id = ?", userID).Count(&count).Error
+	return count, err
+}
+
+func (s *Service) GetUniqueWaitingListEmailCount() (int64, error) {
+	var count int64
+	err := s.DB.Model(&models.WaitingListEntry{}).Distinct("email").Count(&count).Error
+	return count, err
+}
+
+type TopUpRequestWithEmail struct {
+	UserID    int64     `json:"user_id"`
+	Email     string    `json:"email"`
+	Amount    float64   `json:"amount"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (s *Service) GetAllTopUpRequests() ([]TopUpRequestWithEmail, error) {
+	var results []TopUpRequestWithEmail
+	err := s.DB.
+		Model(&models.TopUpRequest{}).
+		Select("top_up_requests.user_id, users.email, top_up_requests.amount, top_up_requests.updated_at").
+		Joins("JOIN users ON users.id = top_up_requests.user_id").
+		Order("top_up_requests.updated_at DESC").
+		Scan(&results).Error
+	return results, err
+}
+
+
+type AdminStats struct {
+	TotalUsers                int64 `json:"total_users"`
+	TotalCompanies            int64 `json:"total_companies"`
+	TotalLandingPages         int64 `json:"total_landing_pages"`
+	UniqueWaitlistEmails      int64 `json:"unique_waitlist_emails"`
+	TotalCreditsInCirculation int64 `json:"total_credits_in_circulation"`
+	PendingTopUpRequests      int64 `json:"pending_top_up_requests"`
+}
+
+func (s *Service) GetAdminStats() (AdminStats, error) {
+	var stats AdminStats
+	if err := s.DB.Model(&models.User{}).Count(&stats.TotalUsers).Error; err != nil {
+		return stats, err
+	}
+	if err := s.DB.Model(&models.Company{}).Count(&stats.TotalCompanies).Error; err != nil {
+		return stats, err
+	}
+	if err := s.DB.Model(&models.LandingPage{}).Where("status = 'completed'").Count(&stats.TotalLandingPages).Error; err != nil {
+		return stats, err
+	}
+	if err := s.DB.Model(&models.WaitingListEntry{}).Distinct("email").Count(&stats.UniqueWaitlistEmails).Error; err != nil {
+		return stats, err
+	}
+	if err := s.DB.Model(&models.User{}).Select("COALESCE(SUM(credits), 0)").Scan(&stats.TotalCreditsInCirculation).Error; err != nil {
+		return stats, err
+	}
+	if err := s.DB.Model(&models.TopUpRequest{}).Count(&stats.PendingTopUpRequests).Error; err != nil {
+		return stats, err
+	}
+	return stats, nil
+}
