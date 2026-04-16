@@ -22,16 +22,16 @@ import (
 
 // companyStats holds real data about a company gathered before tweet generation.
 type companyStats struct {
-	FounderName        string
-	FounderAbout       string
-	CompanyName        string
-	CompanyIdea        string
-	BrandVibe          string
-	WaitlistCount      int64
-	SocialPostsCount   int64
-	LandingPagesCount  int64
-	PublishedPageURL   string // empty if no published page
-	ActiveAgents       []string
+	FounderName       string
+	FounderAbout      string
+	CompanyName       string
+	CompanyIdea       string
+	BrandVibe         string
+	WaitlistCount     int64
+	SocialPostsCount  int64
+	LandingPagesCount int64
+	PublishedPageURL  string // empty if no published page
+	ActiveAgents      []string
 }
 
 // gatherCompanyStats pulls real metrics from the DB for the given company.
@@ -60,7 +60,7 @@ func gatherCompanyStats(db *database.Service, companyIDStr string, userID int64,
 	}
 
 	if lp, err := db.GetLatestPublishedLandingPage(companyIDStr, userID); err == nil && lp.Slug != "" {
-		stats.PublishedPageURL = "https://api.agentcompany.cloud/p/" + lp.Slug
+		stats.PublishedPageURL = "https://page.kampai.dev/p/" + lp.Slug
 	}
 
 	if agents, err := db.GetCompanyAgentsByCompanyID(companyIDStr, userID); err == nil {
