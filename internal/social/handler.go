@@ -109,7 +109,7 @@ func gatherCompanyStats(db *database.Service, companyIDStr string, userID int64,
 		stats.LandingPagesCount = n
 	}
 	if lp, err := db.GetLatestPublishedLandingPage(companyIDStr, userID); err == nil && lp.Slug != "" {
-		stats.PublishedPageURL = "https://api.agentcompany.cloud/p/" + lp.Slug
+		stats.PublishedPageURL = "https://page.kampai.dev/p/" + lp.Slug
 	}
 	if agents, err := db.GetCompanyAgentsByCompanyID(companyIDStr, userID); err == nil {
 		for _, ag := range agents {
