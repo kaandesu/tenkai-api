@@ -252,7 +252,7 @@ func runClaudeAI(ctx context.Context, htmlPrompt, existingHTML, companyID, syste
 	devLog("======== USER MESSAGE (%d chars) ========\n%s\n======== END USER MESSAGE ========", len(userMsg), userMsg)
 
 	response, err := client.Messages.New(ctx, anthropic.MessageNewParams{
-		Model:     anthropic.ModelClaudeSonnet4_6,
+		Model:     anthropic.ModelClaudeHaiku4_5,
 		MaxTokens: 20000,
 		System: []anthropic.TextBlockParam{
 			{
