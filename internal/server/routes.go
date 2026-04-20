@@ -93,6 +93,7 @@ func (s *Server) registerRoutes() {
 	{
 		companyGroup.POST("", companies.CreateCompany(s.db, s.agentCfg))
 		companyGroup.GET("", companies.GetCompanies(s.db))
+		companyGroup.GET("/mine", companies.GetMyCompany(s.db))
 		companyGroup.GET("/:id", companies.GetCompany(s.db))
 		companyGroup.PATCH("/:id", companies.EditCompany(s.db))
 		companyGroup.DELETE("/:id", companies.DeleteCompany(s.db))
@@ -123,9 +124,11 @@ func (s *Server) registerRoutes() {
 	userGroup := s.router.Group("/users")
 	userGroup.Use(auth.AuthenticateUser(s.db))
 	{
+		userGroup.GET("/me", users.GetMe(s.db))
 		userGroup.GET("/me/credits", users.GetUserCredits(s.db))
 		userGroup.GET("/me/credit-summary", actions.GetCreditSummary(s.db))
 		userGroup.POST("/me/top-up", credits.SaveTopUpRequest(s.db))
+		userGroup.POST("/me/invest", users.ClaimInvestment(s.db))
 	}
 
 	internalGroup := s.router.Group("/internal")
@@ -169,5 +172,7 @@ func (s *Server) registerRoutes() {
 		adminGroup.GET("/kampai-waiting-list", waitinglist.ListKampai(s.db))
 		adminGroup.GET("/marketplace", admin.ListMarketplaceAgents(s.db, s.agentCfg))
 		adminGroup.PATCH("/marketplace/:agentId/:field", admin.ToggleMarketplaceAgent(s.db))
+		adminGroup.GET("/configuration", admin.GetConfiguration(s.db))
+		adminGroup.PATCH("/configuration", admin.UpdateConfiguration(s.db))
 	}
 }
