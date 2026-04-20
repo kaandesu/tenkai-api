@@ -24,27 +24,52 @@ type DocInput struct {
 func GenerateCompanyDocs(input DocInput) (branding, design, preference string, err error) {
 	client := openai.NewClient(option.WithAPIKey(os.Getenv("OPENAI_API_KEY")))
 
-	branding, err = callOpenAI(client, fmt.Sprintf(
-		"[keep it short] You are a brand strategist. Generate a branding identity guide in markdown for the following company.\n\nCompany Name: %s\nCompany Idea: %s\nBrand Vibe: %s\n\nOutput only the markdown document.",
-		input.CompanyName, input.CompanyIdea, input.BrandVibe,
-	))
-	if err != nil {
-		return
+	type result struct {
+		val string
+		err error
+	}
+	brandingCh := make(chan result, 1)
+	designCh := make(chan result, 1)
+	preferenceCh := make(chan result, 1)
+
+	go func() {
+		val, err := callOpenAI(client, fmt.Sprintf(
+			"[keep it short] You are a brand strategist. Generate a branding identity guide in markdown for the following company.\n\nCompany Name: %s\nCompany Idea: %s\nBrand Vibe: %s\n\nOutput only the markdown document.",
+			input.CompanyName, input.CompanyIdea, input.BrandVibe,
+		))
+		brandingCh <- result{val, err}
+	}()
+
+	go func() {
+		val, err := callOpenAI(client, fmt.Sprintf(
+			"[keep it short] You are a UI/UX designer. Generate a design system guide in markdown for the following brand.\n\nBrand Vibe: %s\nSelected Colors: %s\n\nOutput only the markdown document.",
+			input.BrandVibe, strings.Join(input.SelectedColors, ", "),
+		))
+		designCh <- result{val, err}
+	}()
+
+	go func() {
+		val, err := callOpenAI(client, fmt.Sprintf(
+			"[keep it short] You are a personalization expert. Generate a personalization and preferences profile in markdown for the following founder.\n\nName: %s\nAbout: %s\nInvolvement Level (1-5): %d\n\nOutput only the markdown document.",
+			input.UserName, input.About, input.Involvement,
+		))
+		preferenceCh <- result{val, err}
+	}()
+
+	br := <-brandingCh
+	if br.err != nil {
+		return "", "", "", br.err
+	}
+	dr := <-designCh
+	if dr.err != nil {
+		return "", "", "", dr.err
+	}
+	pr := <-preferenceCh
+	if pr.err != nil {
+		return "", "", "", pr.err
 	}
 
-	design, err = callOpenAI(client, fmt.Sprintf(
-		"[keep it short] You are a UI/UX designer. Generate a design system guide in markdown for the following brand.\n\nBrand Vibe: %s\nSelected Colors: %s\n\nOutput only the markdown document.",
-		input.BrandVibe, strings.Join(input.SelectedColors, ", "),
-	))
-	if err != nil {
-		return
-	}
-
-	preference, err = callOpenAI(client, fmt.Sprintf(
-		"[keep it short] You are a personalization expert. Generate a personalization and preferences profile in markdown for the following founder.\n\nName: %s\nAbout: %s\nInvolvement Level (1-5): %d\n\nOutput only the markdown document.",
-		input.UserName, input.About, input.Involvement,
-	))
-	return
+	return br.val, dr.val, pr.val, nil
 }
 
 func callOpenAI(client openai.Client, prompt string) (string, error) {
