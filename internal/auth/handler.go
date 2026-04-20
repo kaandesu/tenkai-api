@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+
 const (
 	ErrUserExists      = "User already exists"
 	ErrUserNotFound    = "User does not exist"
@@ -27,6 +28,7 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 		var body struct {
 			Email    string `json:"email" binding:"required,email"`
 			Password string `json:"password" binding:"required,min=6"`
+			InviteID string `json:"invite_id"`
 			Onboard  *struct {
 				Name           string   `json:"name"`
 				About          string   `json:"about"`
@@ -66,6 +68,13 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 		if err := db.CreateUser(user); err != nil {
 			response.Respond(c, http.StatusConflict, ErrUserExists, nil)
 			return
+		}
+
+		if body.InviteID != "" {
+			referrerCredits, signupCredits, _ := db.GetReferralConfig()
+			if err := db.ClaimReferral(body.InviteID, user.ID, referrerCredits, signupCredits); err != nil {
+				log.Printf("[signup] referral claim failed invite_id=%s user_id=%d err=%v", body.InviteID, user.ID, err)
+			}
 		}
 
 		accessExpiry := time.Duration(appCfg.Auth.AccessTokenExpiryMinutes) * time.Minute

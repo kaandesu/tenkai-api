@@ -10,6 +10,7 @@ import (
 	"founders-toolkit-api/internal/credits"
 	"founders-toolkit-api/internal/landing"
 	"founders-toolkit-api/internal/marketplace"
+	"founders-toolkit-api/internal/referral"
 	"founders-toolkit-api/internal/schedule"
 	"founders-toolkit-api/internal/social"
 	"founders-toolkit-api/internal/users"
@@ -121,6 +122,13 @@ func (s *Server) registerRoutes() {
 		companyGroup.DELETE("/:id/schedule/:agentName", schedule.DisableSchedule(s.db))
 	}
 
+	referralGroup := s.router.Group("/referral")
+	referralGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		referralGroup.POST("", referral.GetOrCreate(s.db))
+		referralGroup.GET("/me", referral.GetMe(s.db))
+	}
+
 	userGroup := s.router.Group("/users")
 	userGroup.Use(auth.AuthenticateUser(s.db))
 	{
@@ -174,5 +182,6 @@ func (s *Server) registerRoutes() {
 		adminGroup.PATCH("/marketplace/:agentId/:field", admin.ToggleMarketplaceAgent(s.db))
 		adminGroup.GET("/configuration", admin.GetConfiguration(s.db))
 		adminGroup.PATCH("/configuration", admin.UpdateConfiguration(s.db))
+		adminGroup.PATCH("/configuration/referral", admin.UpdateReferralConfig(s.db))
 	}
 }

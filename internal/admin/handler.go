@@ -331,3 +331,47 @@ func UpdateConfiguration(db *database.Service) gin.HandlerFunc {
 		response.Respond(c, http.StatusOK, "Configuration updated successfully", configs)
 	}
 }
+
+func UpdateReferralConfig(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var body struct {
+			ReferrerCredits *int `json:"referrer_credits"`
+			SignupCredits   *int `json:"signup_credits"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
+		if body.ReferrerCredits == nil && body.SignupCredits == nil {
+			response.Respond(c, http.StatusBadRequest, "at least one of referrer_credits or signup_credits is required", nil)
+			return
+		}
+		if body.ReferrerCredits != nil && *body.ReferrerCredits < 0 {
+			response.Respond(c, http.StatusBadRequest, "referrer_credits must be non-negative", nil)
+			return
+		}
+		if body.SignupCredits != nil && *body.SignupCredits < 0 {
+			response.Respond(c, http.StatusBadRequest, "signup_credits must be non-negative", nil)
+			return
+		}
+
+		if body.ReferrerCredits != nil {
+			if err := db.SetConfig("referral_referrer_credits", strconv.Itoa(*body.ReferrerCredits)); err != nil {
+				response.Respond(c, http.StatusInternalServerError, "Failed to update referrer_credits", nil)
+				return
+			}
+		}
+		if body.SignupCredits != nil {
+			if err := db.SetConfig("referral_signup_credits", strconv.Itoa(*body.SignupCredits)); err != nil {
+				response.Respond(c, http.StatusInternalServerError, "Failed to update signup_credits", nil)
+				return
+			}
+		}
+
+		referrerCredits, signupCredits, _ := db.GetReferralConfig()
+		response.Respond(c, http.StatusOK, "Referral configuration updated successfully", gin.H{
+			"referrer_credits": referrerCredits,
+			"signup_credits":   signupCredits,
+		})
+	}
+}
