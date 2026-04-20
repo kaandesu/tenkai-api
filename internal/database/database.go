@@ -17,6 +17,7 @@ var (
 	ErrAlreadyHired        = errors.New("agent already hired for this company")
 	ErrInsufficientCredits = errors.New("insufficient credits")
 	ErrAgentNotAvailable   = errors.New("agent is not available in the marketplace")
+	ErrAlreadyInvested     = errors.New("investment already claimed")
 )
 
 type Service struct {
@@ -481,6 +482,22 @@ func (s *Service) DeductUserCredits(userID int64, amount int) error {
 	return nil
 }
 
+func (s *Service) ClaimInvestment(userID int64) error {
+	result := s.DB.Model(&models.User{}).
+		Where("id = ? AND invested = FALSE", userID).
+		Updates(map[string]any{
+			"invested": true,
+			"credits":  gorm.Expr("credits + ?", 500),
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrAlreadyInvested
+	}
+	return nil
+}
+
 func (s *Service) CreateAgentAction(action *models.AgentAction) error {
 	return s.DB.Create(action).Error
 }
@@ -629,6 +646,26 @@ func (s *Service) AdminUpdateUser(userID int64, updates map[string]any) (models.
 
 func (s *Service) AdminDeleteUser(userID int64) error {
 	return s.DB.Delete(&models.User{}, userID).Error
+}
+
+func (s *Service) GetConfig(key string) (string, error) {
+	var cfg models.AdminConfiguration
+	err := s.DB.Where("key = ?", key).First(&cfg).Error
+	if err != nil {
+		return "", err
+	}
+	return cfg.Value, nil
+}
+
+func (s *Service) SetConfig(key string, value string) error {
+	cfg := models.AdminConfiguration{Key: key, Value: value}
+	return s.DB.Save(&cfg).Error
+}
+
+func (s *Service) GetAllConfig() ([]models.AdminConfiguration, error) {
+	var configs []models.AdminConfiguration
+	err := s.DB.Order("key ASC").Find(&configs).Error
+	return configs, err
 }
 
 func (s *Service) GetLandingPagesByUserID(userID int64) ([]models.LandingPage, error) {

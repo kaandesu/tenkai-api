@@ -66,6 +66,26 @@ func GetCompanies(db *database.Service) gin.HandlerFunc {
 	}
 }
 
+func GetMyCompany(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		_u, _ := c.Get("user")
+		user := _u.(models.User)
+
+		companies, err := db.GetCompaniesByUserID(user.ID)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to fetch company", nil)
+			return
+		}
+
+		if len(companies) == 0 {
+			response.Respond(c, http.StatusNotFound, "No company found", nil)
+			return
+		}
+
+		response.Respond(c, http.StatusOK, "Company fetched successfully", companies[0])
+	}
+}
+
 func GetCompany(db *database.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_u, _ := c.Get("user")

@@ -8,6 +8,7 @@ import (
 	"founders-toolkit-api/models"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -48,10 +49,18 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 			return
 		}
 
+		startingCredits := int64(appCfg.User.StartingCredits)
+		if raw, err := db.GetConfig("starting_credits"); err == nil {
+			if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil {
+				startingCredits = parsed
+			}
+		}
+
 		user := &models.User{
-			Email:    body.Email,
-			Password: string(hashedPassword),
-			Credits:  int64(appCfg.User.StartingCredits),
+			Email:         body.Email,
+			Password:      string(hashedPassword),
+			Credits:       startingCredits,
+			RunBackground: true,
 		}
 
 		if err := db.CreateUser(user); err != nil {

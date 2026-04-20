@@ -43,9 +43,9 @@ func UpdateCompanyAgentStatus(db *database.Service) gin.HandlerFunc {
 			return
 		}
 
-		validStatuses := map[string]bool{"active": true, "sleeping": true, "deactive": true}
+		validStatuses := map[string]bool{"active": true, "scheduled": true}
 		if !validStatuses[body.Status] {
-			response.Respond(c, http.StatusBadRequest, "Invalid status. Must be one of: active, sleeping, deactive", nil)
+			response.Respond(c, http.StatusBadRequest, "Invalid status. Must be one of: active, scheduled", nil)
 			return
 		}
 

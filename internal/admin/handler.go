@@ -290,3 +290,44 @@ func ListCompanies(db *database.Service) gin.HandlerFunc {
 		})
 	}
 }
+
+func GetConfiguration(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		configs, err := db.GetAllConfig()
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to fetch configuration", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Configuration fetched successfully", configs)
+	}
+}
+
+func UpdateConfiguration(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var body struct {
+			StartingCredits *int64 `json:"starting_credits"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
+		if body.StartingCredits == nil {
+			response.Respond(c, http.StatusBadRequest, "at least one field is required", nil)
+			return
+		}
+		if *body.StartingCredits < 0 {
+			response.Respond(c, http.StatusBadRequest, "starting_credits must be non-negative", nil)
+			return
+		}
+		if err := db.SetConfig("starting_credits", strconv.FormatInt(*body.StartingCredits, 10)); err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to update configuration", nil)
+			return
+		}
+		configs, err := db.GetAllConfig()
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Updated but failed to fetch new config", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Configuration updated successfully", configs)
+	}
+}
