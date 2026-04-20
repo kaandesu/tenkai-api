@@ -65,6 +65,7 @@ type User struct {
 	Credits       int64     `json:"credits,omitempty" gorm:"column:credits;"`
 	Role          string    `json:"role,omitempty" gorm:"column:role;"`
 	RunBackground bool      `json:"run_background,omitempty" gorm:"column:run_background;"`
+	Invested      bool      `json:"invested" gorm:"column:invested;default:false"`
 	CreatedAt     time.Time `json:"created_at,omitempty" gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt     time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
 }
