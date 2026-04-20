@@ -152,7 +152,7 @@ POST /marketplace/:agentId/hire
     "company_id": 123,
     "name": "Developer Agent",
     "title": "Software Developer",
-    "status": "sleeping",
+    "status": "active",
     "created_at": "2026-04-16T10:00:00Z",
     "updated_at": "2026-04-16T10:00:00Z"
   }

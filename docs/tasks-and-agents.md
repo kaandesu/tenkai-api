@@ -10,7 +10,7 @@ Authorization: Bearer <access_token>
 
 ## Overview
 
-Every company has **4 predefined agents** that are automatically created when the company is created. They start with `status: "sleeping"`.
+Every company has **4 predefined agents** that are automatically created when the company is created. They start with `status: "active"`.
 
 | Agent Name | Title |
 |---|---|
@@ -39,7 +39,7 @@ Returns all agents for a company.
       "title": "Software Developer",
       "name": "Developer Agent",
       "description": "",
-      "status": "sleeping",
+      "status": "active",
       "avatar_url": "",
       "meta": null,
       "created_at": "2026-03-23T10:00:00Z",
@@ -52,7 +52,7 @@ Returns all agents for a company.
       "title": "Market Research Analyst",
       "name": "Market Research Agent",
       "description": "",
-      "status": "sleeping",
+      "status": "active",
       "avatar_url": "",
       "meta": null,
       "created_at": "2026-03-23T10:00:00Z",
@@ -77,7 +77,7 @@ Updates the status of a specific agent.
 
 | Field | Type | Required | Values |
 |---|---|---|---|
-| `status` | string | yes | `active`, `sleeping`, `deactive` |
+| `status` | string | yes | `active`, `scheduled` |
 
 **Response `200`**
 ```json
@@ -90,7 +90,7 @@ Updates the status of a specific agent.
 **Response `400`** — invalid status value
 ```json
 {
-  "message": "Invalid status. Must be one of: active, sleeping, deactive",
+  "message": "Invalid status. Must be one of: active, scheduled",
   "data": null
 }
 ```
@@ -203,9 +203,8 @@ All responses follow this shape:
 
 | Status | Meaning |
 |---|---|
-| `sleeping` | Default state, agent is inactive |
 | `active` | Agent is enabled and running |
-| `deactive` | Agent has been explicitly disabled |
+| `scheduled` | Agent is hired but paused — not running until manually activated |
 
 ## Task statuses
 
