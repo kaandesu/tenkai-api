@@ -9,5 +9,5 @@ func APIBaseURL() string {
 	if os.Getenv("APP_ENVIRONMENT") == "develop" {
 		return "http://localhost:8313"
 	}
-	return "https://api.agentcompany.cloud"
+	return "https://page.kampai.dev"
 }

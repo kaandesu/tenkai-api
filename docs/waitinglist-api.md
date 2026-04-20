@@ -6,10 +6,10 @@ Endpoints for collecting and retrieving waiting list sign-ups from generated lan
 
 ## Base URL
 
-| Environment | Base URL |
-|---|---|
-| Development | `http://localhost:8313` |
-| Production  | `https://api.agentcompany.cloud` |
+| Environment | Base URL                  |
+| ----------- | ------------------------- |
+| Development | `http://localhost:8313`   |
+| Production  | `https://page.kampai.dev` |
 
 The server selects the correct base URL automatically based on the `APP_ENVIRONMENT` environment variable.
 
@@ -25,42 +25,46 @@ Submit a new waiting list entry. **No authentication required.** This endpoint i
 
 ```json
 {
-  "company_id":      1,
+  "company_id": 1,
   "landing_page_id": 42,
-  "email":           "user@example.com",
-  "name":            "Jane Doe",
-  "message":         "Can't wait to try this!",
-  "source_url":      "https://myproduct.com"
+  "email": "user@example.com",
+  "name": "Jane Doe",
+  "message": "Can't wait to try this!",
+  "source_url": "https://myproduct.com"
 }
 ```
 
-| Field            | Type    | Required | Description |
-|---|---|---|---|
-| `company_id`     | integer | Yes      | ID of the company whose landing page was viewed |
-| `landing_page_id`| integer | No       | ID of the specific landing page (nullable) |
-| `email`          | string  | Yes      | Visitor's email address |
-| `name`           | string  | No       | Visitor's name |
-| `message`        | string  | No       | Optional message from the visitor |
-| `source_url`     | string  | No       | URL of the page where the form was submitted (`window.location.href`) |
+| Field             | Type    | Required | Description                                                           |
+| ----------------- | ------- | -------- | --------------------------------------------------------------------- |
+| `company_id`      | integer | Yes      | ID of the company whose landing page was viewed                       |
+| `landing_page_id` | integer | No       | ID of the specific landing page (nullable)                            |
+| `email`           | string  | Yes      | Visitor's email address                                               |
+| `name`            | string  | No       | Visitor's name                                                        |
+| `message`         | string  | No       | Optional message from the visitor                                     |
+| `source_url`      | string  | No       | URL of the page where the form was submitted (`window.location.href`) |
 
 **Responses:**
 
 `201 Created`
+
 ```json
 { "id": 7 }
 ```
 
 `400 Bad Request` — missing `company_id` or `email`
+
 ```json
 { "error": "fields 'company_id' and 'email' are required" }
 ```
 
 `404 Not Found` — company not found
+
 ```json
 { "error": "company not found" }
 ```
 
 `500 Internal Server Error`
+
 ```json
 { "error": "failed to save entry" }
 ```
@@ -76,6 +80,7 @@ Retrieve all waiting list entries for a company. **Authentication required** (`A
 **Responses:**
 
 `200 OK`
+
 ```json
 {
   "count": 2,
@@ -107,20 +112,20 @@ This is exactly what the generated landing pages use:
 
 ```javascript
 async function submitWaitingList(email, name, message) {
-  const response = await fetch('https://api.agentcompany.cloud/public/waiting-list', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const response = await fetch("https://page.kampai.dev/public/waiting-list", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      company_id: 1,          // hard-coded at page generation time
-      email:      email,
-      name:       name        || undefined,
-      message:    message     || undefined,
+      company_id: 1, // hard-coded at page generation time
+      email: email,
+      name: name || undefined,
+      message: message || undefined,
       source_url: window.location.href,
     }),
   });
 
   if (!response.ok) {
-    throw new Error('Submission failed');
+    throw new Error("Submission failed");
   }
   return response.json(); // { id: 7 }
 }

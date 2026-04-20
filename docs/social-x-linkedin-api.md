@@ -70,7 +70,7 @@ GET /companies/:id/social-media/:media/:postId
   "company_id": 7,
   "platform": "twitter",
   "title": "Day 3: Shipped the onboarding...",
-  "caption": "Day 3: Shipped the onboarding flow. Cut signup steps from 7 to 3. 10 beta users. Live at https://api.agentcompany.cloud/p/my-slug #BuildWithKampai #BuildInPublic",
+  "caption": "Day 3: Shipped the onboarding flow. Cut signup steps from 7 to 3. 10 beta users. Live at https://page.kampai.dev/p/my-slug #BuildWithKampai #BuildInPublic",
   "image_prompt": "",
   "image_url": "https://images.pexels.com/...",
   "image_base64": "",
