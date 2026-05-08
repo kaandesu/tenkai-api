@@ -37,6 +37,7 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 				Involvement    int      `json:"involvement"`
 				BrandVibe      string   `json:"brandVibe"`
 				SelectedColors []string `json:"selectedColors"`
+				HearAbout      string   `json:"hearAbout"`
 			} `json:"onboard"`
 		}
 
@@ -63,6 +64,9 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 			Password:      string(hashedPassword),
 			Credits:       startingCredits,
 			RunBackground: true,
+		}
+		if body.Onboard != nil && body.Onboard.HearAbout != "" {
+			user.HearAbout = &body.Onboard.HearAbout
 		}
 
 		if err := db.CreateUser(user); err != nil {

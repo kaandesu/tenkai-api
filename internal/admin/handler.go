@@ -332,6 +332,49 @@ func UpdateConfiguration(db *database.Service) gin.HandlerFunc {
 	}
 }
 
+func GetAnalytics(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		hearAbout, err := db.GetHearAboutStats()
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to fetch hear about stats", nil)
+			return
+		}
+		nextFeatures, err := db.GetNextFeaturesStats()
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to fetch next features stats", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Analytics fetched successfully", gin.H{
+			"hear_about":    hearAbout,
+			"next_features": nextFeatures,
+		})
+	}
+}
+
+func ListNextFeatures(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+		pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+		if page < 1 {
+			page = 1
+		}
+		if pageSize < 1 || pageSize > 100 {
+			pageSize = 20
+		}
+		entries, total, err := db.GetAllNextFeatures(page, pageSize)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to fetch next features", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Next features fetched successfully", gin.H{
+			"entries":   entries,
+			"total":     total,
+			"page":      page,
+			"page_size": pageSize,
+		})
+	}
+}
+
 func UpdateReferralConfig(db *database.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body struct {

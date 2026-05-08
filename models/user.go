@@ -67,6 +67,7 @@ type User struct {
 	RunBackground bool      `json:"run_background,omitempty" gorm:"column:run_background;"`
 	Invested      bool      `json:"invested" gorm:"column:invested;default:false"`
 	ReferredBy    *string   `json:"referred_by,omitempty" gorm:"column:referred_by"`
+	HearAbout     *string   `json:"hear_about,omitempty" gorm:"column:hear_about"`
 	CreatedAt     time.Time `json:"created_at,omitempty" gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt     time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
 }

@@ -120,6 +120,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.GET("/:id/schedule", schedule.ListSchedules(s.db))
 		companyGroup.PATCH("/:id/schedule/:agentName", schedule.UpdateSchedule(s.db, s.agentCfg))
 		companyGroup.DELETE("/:id/schedule/:agentName", schedule.DisableSchedule(s.db))
+		companyGroup.POST("/:id/next-features", companies.SubmitNextFeatures(s.db))
 	}
 
 	referralGroup := s.router.Group("/referral")
@@ -183,5 +184,7 @@ func (s *Server) registerRoutes() {
 		adminGroup.GET("/configuration", admin.GetConfiguration(s.db))
 		adminGroup.PATCH("/configuration", admin.UpdateConfiguration(s.db))
 		adminGroup.PATCH("/configuration/referral", admin.UpdateReferralConfig(s.db))
+		adminGroup.GET("/analytics", admin.GetAnalytics(s.db))
+		adminGroup.GET("/next-features", admin.ListNextFeatures(s.db))
 	}
 }
