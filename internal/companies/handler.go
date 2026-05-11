@@ -1,17 +1,39 @@
 package companies
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"founders-toolkit-api/internal/build"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
+	"founders-toolkit-api/internal/gitea"
 	"founders-toolkit-api/internal/response"
 	"founders-toolkit-api/models"
 	"log"
 	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func CreateCompany(db *database.Service, agentCfg *config.AgentsConfig) gin.HandlerFunc {
+var nonAlphanumRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+func GenerateSlug(name string) string {
+	s := strings.ToLower(name)
+	s = nonAlphanumRe.ReplaceAllString(s, "-")
+	s = strings.Trim(s, "-")
+	if s == "" {
+		s = "company"
+	}
+	return s
+}
+
+func CreateCompany(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_u, _ := c.Get("user")
 		user := _u.(models.User)
@@ -29,6 +51,7 @@ func CreateCompany(db *database.Service, agentCfg *config.AgentsConfig) gin.Hand
 			return
 		}
 
+		baseSlug := GenerateSlug(body.Name)
 		company := models.Company{
 			UserID:         user.ID,
 			Name:           body.Name,
@@ -38,7 +61,25 @@ func CreateCompany(db *database.Service, agentCfg *config.AgentsConfig) gin.Hand
 			LogoURL:        body.LogoURL,
 		}
 
-		if err := db.CreateCompany(&company); err != nil {
+		var createErr error
+		for i := 0; i <= 10; i++ {
+			if i == 0 {
+				company.Slug = baseSlug
+			} else {
+				company.Slug = fmt.Sprintf("%s-%d", baseSlug, i+1)
+			}
+			createErr = db.CreateCompany(&company)
+			if createErr == nil {
+				break
+			}
+			var pgErr *pgconn.PgError
+			if errors.As(createErr, &pgErr) && pgErr.Code == "23505" {
+				continue
+			}
+			response.Respond(c, http.StatusInternalServerError, "Failed to create company", nil)
+			return
+		}
+		if createErr != nil {
 			response.Respond(c, http.StatusInternalServerError, "Failed to create company", nil)
 			return
 		}

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
@@ -104,12 +105,25 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 		}
 
 		if body.Onboard != nil {
+			baseSlug := companies.GenerateSlug(body.Onboard.CompanyName)
 			company := &models.Company{
 				UserID: user.ID,
 				Name:   body.Onboard.CompanyName,
 			}
-			if err := db.CreateCompany(company); err != nil {
-				log.Printf("[signup] failed to create company during onboarding: %v", err)
+			var createErr error
+			for i := 0; i <= 10; i++ {
+				if i == 0 {
+					company.Slug = baseSlug
+				} else {
+					company.Slug = fmt.Sprintf("%s-%d", baseSlug, i+1)
+				}
+				createErr = db.CreateCompany(company)
+				if createErr == nil {
+					break
+				}
+			}
+			if createErr != nil {
+				log.Printf("[signup] failed to create company during onboarding: %v", createErr)
 			} else {
 				if err := db.SeedCompanyAgents(company.ID, user.ID, agentCfg); err != nil {
 					log.Printf("[signup] failed to seed agents for company %d: %v", company.ID, err)
