@@ -5,6 +5,7 @@ import (
 	"founders-toolkit-api/internal/admin"
 	"founders-toolkit-api/internal/agents"
 	"founders-toolkit-api/internal/auth"
+	"founders-toolkit-api/internal/build"
 	"founders-toolkit-api/internal/chat"
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/credits"
@@ -92,7 +93,7 @@ func (s *Server) registerRoutes() {
 	companyGroup := s.router.Group("/companies")
 	companyGroup.Use(auth.AuthenticateUser(s.db))
 	{
-		companyGroup.POST("", companies.CreateCompany(s.db, s.agentCfg))
+		companyGroup.POST("", companies.CreateCompany(s.db, s.agentCfg, s.appCfg))
 		companyGroup.GET("", companies.GetCompanies(s.db))
 		companyGroup.GET("/mine", companies.GetMyCompany(s.db))
 		companyGroup.GET("/:id", companies.GetCompany(s.db))
@@ -121,6 +122,14 @@ func (s *Server) registerRoutes() {
 		companyGroup.PATCH("/:id/schedule/:agentName", schedule.UpdateSchedule(s.db, s.agentCfg))
 		companyGroup.DELETE("/:id/schedule/:agentName", schedule.DisableSchedule(s.db))
 		companyGroup.POST("/:id/next-features", companies.SubmitNextFeatures(s.db))
+
+		// Build pipeline — :id here is the company slug
+		companyGroup.POST("/:id/build", build.TriggerBuild(s.db, s.appCfg))
+		companyGroup.PUT("/:id/build/revision", build.SetRevision(s.db, s.appCfg))
+		companyGroup.PATCH("/:id/idea", build.UpdateIdea(s.db, s.appCfg))
+		companyGroup.GET("/:id/build/status", build.GetBuildStatus(s.db))
+		companyGroup.GET("/:id/build/issues", build.ListBuildIssues(s.db, s.appCfg))
+		companyGroup.POST("/:id/build/issues/:issueId/respond", build.RespondToIssue(s.db, s.appCfg))
 	}
 
 	referralGroup := s.router.Group("/referral")
