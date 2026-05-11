@@ -7,8 +7,8 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o api-server cmd/api/main.go
-RUN go build -o scheduler cmd/scheduler/main.go
+RUN go build -v -o api-server cmd/api/main.go
+RUN go build -v -o scheduler cmd/scheduler/main.go
 
 FROM alpine:3.20.1 AS api
 WORKDIR /app
