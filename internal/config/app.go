@@ -24,6 +24,23 @@ type AppConfig struct {
 		TickIntervalSeconds int `yaml:"tick_interval_seconds"`
 		JitterWindowMinutes int `yaml:"jitter_window_minutes"`
 	} `yaml:"scheduler"`
+	Supervisor struct {
+		Enabled       bool    `yaml:"enabled"`
+		WorkerCount   int     `yaml:"worker_count"`
+		PollInterval  string  `yaml:"poll_interval"`
+		WorkspaceDir  string  `yaml:"workspace_dir"`
+		MaxAgentTurns int     `yaml:"max_agent_turns"`
+		AgentTimeout  string  `yaml:"agent_timeout"`
+		AgentModel    string  `yaml:"agent_model"`
+		MaxBudgetUSD  float64 `yaml:"max_budget_usd"`
+		AgentProvider string  `yaml:"agent_provider"`
+	} `yaml:"supervisor"`
+	Gitea struct {
+		URL           string `yaml:"url"`
+		Org           string `yaml:"org"`
+		TemplateRepo  string `yaml:"template_repo"`
+		TemplateOwner string `yaml:"template_owner"`
+	} `yaml:"gitea"`
 }
 
 func LoadAppConfig() (*AppConfig, error) {

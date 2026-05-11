@@ -11,3 +11,22 @@ social:
 scheduler:
   tick_interval_seconds: 60
   jitter_window_minutes: 10
+
+supervisor:
+  enabled: true
+  worker_count: 2
+  poll_interval: "10s"
+  workspace_dir: "./workspace"
+  max_agent_turns: 40
+  agent_timeout: "45m"
+  max_budget_usd: 5.0
+  agent_model: "gpt-5.3-codex"
+  agent_provider: "codex"
+  # agent_model: "claude-haiku-4-5-20251001"
+  # agent_provider: "claude"
+
+gitea:
+  url: "https://git.agentcompany.cloud"
+  org: "kampai"
+  template_repo: "fullstack-template"
+  template_owner: "kampaiadmin"
