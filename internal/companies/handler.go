@@ -93,7 +93,7 @@ func CreateCompany(db *database.Service, agentCfg *config.AgentsConfig, appCfg *
 			gc := gitea.NewClient(appCfg.Gitea.URL, os.Getenv("GITEA_TOKEN"), appCfg.Gitea.Org)
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
-			if _, err := gc.ForkTemplate(ctx, c.Slug, appCfg.Gitea.TemplateOwner, appCfg.Gitea.TemplateRepo); err != nil {
+			if _, _, err := gc.ForkTemplate(ctx, c.Slug, appCfg.Gitea.TemplateOwner, appCfg.Gitea.TemplateRepo); err != nil {
 				log.Printf("[company] failed to create Gitea repo for %s: %v", c.Slug, err)
 				return
 			}

@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -101,13 +102,18 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 			slug, appCfg.Gitea.TemplateOwner, appCfg.Gitea.TemplateRepo, appCfg.Gitea.Org,
 			appCfg.Gitea.URL, os.Getenv("GITEA_TOKEN") != "")
 
-		repoURL, err := gc.ForkTemplate(ctx, slug, appCfg.Gitea.TemplateOwner, appCfg.Gitea.TemplateRepo)
+		repoURL, repoCreated, err := gc.ForkTemplate(ctx, slug, appCfg.Gitea.TemplateOwner, appCfg.Gitea.TemplateRepo)
 		if err != nil {
 			log.Printf("[build] ForkTemplate error for slug=%s: %v", slug, err)
 			response.Respond(c, http.StatusInternalServerError, err.Error(), nil)
 			return
 		}
-		log.Printf("[build] ForkTemplate success: repoURL=%s", repoURL)
+		log.Printf("[build] ForkTemplate success: repoURL=%s created=%v", repoURL, repoCreated)
+
+		// If the repo was just created, Gitea initialises it asynchronously — wait for it to be ready.
+		if repoCreated {
+			time.Sleep(3 * time.Second)
+		}
 
 		if err := gc.EnsureLabels(ctx, slug); err != nil {
 			log.Printf("[build] EnsureLabels warning for slug=%s: %v", slug, err)
@@ -115,9 +121,19 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 
 		ideaContent := FormatIDEA(company)
 		log.Printf("[build] WriteFile IDEA.md for slug=%s (%d bytes)", slug, len(ideaContent))
-		if err := gc.WriteFile(ctx, slug, "IDEA.md", ideaContent, "Add IDEA.md with project requirements"); err != nil {
-			log.Printf("[build] WriteFile error for slug=%s: %v", slug, err)
-			response.Respond(c, http.StatusInternalServerError, "Failed to write IDEA.md: "+err.Error(), nil)
+		var writeErr error
+		for attempt := 1; attempt <= 3; attempt++ {
+			writeErr = gc.WriteFile(ctx, slug, "IDEA.md", ideaContent, "Add IDEA.md with project requirements")
+			if writeErr == nil {
+				break
+			}
+			log.Printf("[build] WriteFile attempt %d failed for slug=%s: %v", attempt, slug, writeErr)
+			if attempt < 3 {
+				time.Sleep(2 * time.Second)
+			}
+		}
+		if writeErr != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to write IDEA.md: "+writeErr.Error(), nil)
 			return
 		}
 

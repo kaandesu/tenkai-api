@@ -13,7 +13,11 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/google/uuid"
 )
+
+func newUUID() string { return uuid.New().String() }
 
 type Supervisor struct {
 	db  *database.Service
@@ -157,6 +161,7 @@ func (s *Supervisor) workerLoop(ctx context.Context, workerID string) {
 			}
 		} else {
 			_ = s.db.MarkBuildTaskCompleted(task.ID)
+			s.queueDeploy(task)
 		}
 	}
 }
@@ -227,4 +232,29 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 	}
 
 	return nil
+}
+
+func (s *Supervisor) queueDeploy(task *models.BuildTask) {
+	active, err := s.db.HasActiveDeployTask(task.CompanySlug)
+	if err != nil {
+		log.Printf("[supervisor] queueDeploy: check active error for %s: %v", task.CompanySlug, err)
+		return
+	}
+	if active {
+		log.Printf("[supervisor] queueDeploy: deploy already active for %s, skipping", task.CompanySlug)
+		return
+	}
+
+	deployTask := &models.DeployTask{
+		ID:          newUUID(),
+		CompanyID:   task.CompanyID,
+		CompanySlug: task.CompanySlug,
+		Status:      "queued",
+		MaxRetries:  3,
+	}
+	if err := s.db.CreateDeployTask(deployTask); err != nil {
+		log.Printf("[supervisor] queueDeploy: failed to queue deploy for %s: %v", task.CompanySlug, err)
+		return
+	}
+	log.Printf("[supervisor] queueDeploy: deploy task %s queued for %s", deployTask.ID, task.CompanySlug)
 }
