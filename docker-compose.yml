@@ -32,3 +32,31 @@ services:
       DB_URL: ${DB_URL}
       SCHEDULER_SECRET: ${SCHEDULER_SECRET}
       SCHEDULER_API_URL: "http://app:8313"
+
+  deployer:
+    build:
+      dockerfile: Dockerfile
+      target: deployer
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      APP_ENV: ${APP_ENV}
+      DB_URL: ${DB_URL}
+      COOLIFY_TOKEN: ${COOLIFY_TOKEN}
+      COOLIFY_PROJECT_UUID: ${COOLIFY_PROJECT_UUID}
+      COOLIFY_SERVER_UUID: ${COOLIFY_SERVER_UUID}
+      GITEA_TOKEN: ${GITEA_TOKEN}
+
+  supervisor:
+    build:
+      dockerfile: Dockerfile
+      target: supervisor
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      APP_ENV: ${APP_ENV}
+      DB_URL: ${DB_URL}
+      GITEA_TOKEN: ${GITEA_TOKEN}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}

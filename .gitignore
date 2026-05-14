@@ -42,3 +42,7 @@ scheduler
 api
 !internal/*
 !cmd/*
+workspace
+supervisor
+deployer
+plans

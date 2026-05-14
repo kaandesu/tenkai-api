@@ -10,6 +10,8 @@ build:
 	@echo "Building binaries..."
 	@go build -o api ./cmd/api
 	@go build -o scheduler ./cmd/scheduler
+	@go build -o supervisor ./cmd/supervisor
+	@go build -o deployer ./cmd/deployer
 
 # Run both binaries: API first, then Scheduler
 run: build
@@ -28,6 +30,9 @@ run-api:
 # Run Scheduler only
 run-scheduler:
 	@go run cmd/scheduler/main.go
+
+run-deployer:
+	@go run cmd/deployer/main.go
 
 # Create DB container
 docker-run:
@@ -79,4 +84,4 @@ watch:
         fi; \
     fi
 
-.PHONY: all build run run-api run-scheduler test clean watch docker-run docker-down itest
+.PHONY: all build run run-api run-scheduler run-deployer test clean watch docker-run docker-down itest
