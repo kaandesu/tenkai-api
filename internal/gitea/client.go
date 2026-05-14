@@ -55,13 +55,13 @@ func (c *Client) do(ctx context.Context, method, path string, body any) ([]byte,
 }
 
 // ForkTemplate creates a new repo from the template under org/slug. Idempotent.
-// Uses Gitea's "generate from template" API which works for both user and org owners.
-func (c *Client) ForkTemplate(ctx context.Context, slug, templateOwner, templateRepo string) (string, error) {
+// Returns (repoURL, created, err) where created=true means the repo was just made now.
+func (c *Client) ForkTemplate(ctx context.Context, slug, templateOwner, templateRepo string) (string, bool, error) {
 	// Check if repo already exists first (idempotent)
 	existing, err := c.getRepoURL(ctx, c.org, slug)
 	if err == nil {
 		log.Printf("[gitea] repo %s/%s already exists: %s", c.org, slug, existing)
-		return existing, nil
+		return existing, false, nil
 	}
 
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/generate", templateOwner, templateRepo)
@@ -75,17 +75,19 @@ func (c *Client) ForkTemplate(ctx context.Context, slug, templateOwner, template
 	data, status, err := c.do(ctx, http.MethodPost, path, reqBody)
 	log.Printf("[gitea] generate response: status=%d body=%s", status, string(data))
 	if err != nil {
-		return "", fmt.Errorf("generate repo: %w", err)
+		return "", false, fmt.Errorf("generate repo: %w", err)
 	}
 	if status == http.StatusConflict {
 		// Race condition — another request created it just now
-		return c.getRepoURL(ctx, c.org, slug)
+		url, err := c.getRepoURL(ctx, c.org, slug)
+		return url, false, err
 	}
 	if status != http.StatusCreated && status != http.StatusOK {
-		return "", fmt.Errorf("generate repo: status=%d body=%s", status, string(data))
+		return "", false, fmt.Errorf("generate repo: status=%d body=%s", status, string(data))
 	}
 
-	return c.getRepoURL(ctx, c.org, slug)
+	url, err := c.getRepoURL(ctx, c.org, slug)
+	return url, true, err
 }
 
 func (c *Client) getRepoURL(ctx context.Context, owner, repo string) (string, error) {
