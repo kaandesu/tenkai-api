@@ -6,6 +6,7 @@ import (
 	"founders-toolkit-api/internal/agents"
 	"founders-toolkit-api/internal/auth"
 	"founders-toolkit-api/internal/build"
+	"founders-toolkit-api/internal/deploy"
 	"founders-toolkit-api/internal/chat"
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/credits"
@@ -130,6 +131,13 @@ func (s *Server) registerRoutes() {
 		companyGroup.GET("/:id/build/status", build.GetBuildStatus(s.db))
 		companyGroup.GET("/:id/build/issues", build.ListBuildIssues(s.db, s.appCfg))
 		companyGroup.POST("/:id/build/issues/:issueId/respond", build.RespondToIssue(s.db, s.appCfg))
+
+		// Deploy pipeline — :id here is the company slug
+		companyGroup.POST("/:id/deploy", deploy.TriggerDeploy(s.db))
+		companyGroup.GET("/:id/deploy/status", deploy.GetDeployStatus(s.db))
+		companyGroup.POST("/:id/deploy/cancel", deploy.CancelDeploy(s.db, s.appCfg.Deployer.CoolifyURL, os.Getenv("COOLIFY_TOKEN")))
+		companyGroup.GET("/:id/deploy/tasks", deploy.ListDeployTasks(s.db))
+		companyGroup.DELETE("/:id/deploy", deploy.DeleteDeploy(s.db, s.appCfg.Deployer.CoolifyURL, os.Getenv("COOLIFY_TOKEN")))
 	}
 
 	referralGroup := s.router.Group("/referral")
@@ -195,5 +203,6 @@ func (s *Server) registerRoutes() {
 		adminGroup.PATCH("/configuration/referral", admin.UpdateReferralConfig(s.db))
 		adminGroup.GET("/analytics", admin.GetAnalytics(s.db))
 		adminGroup.GET("/next-features", admin.ListNextFeatures(s.db))
+		adminGroup.POST("/test-deploy", admin.TestDeploy(s.appCfg))
 	}
 }
