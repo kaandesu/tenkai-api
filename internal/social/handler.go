@@ -87,6 +87,7 @@ type companyStats struct {
 	SocialPostsCount  int64
 	LandingPagesCount int64
 	PublishedPageURL  string
+	DeployedAppURL    string
 	ActiveAgents      []string
 }
 
@@ -110,6 +111,9 @@ func gatherCompanyStats(db *database.Service, companyIDStr string, userID int64,
 	}
 	if lp, err := db.GetLatestPublishedLandingPage(companyIDStr, userID); err == nil && lp.Slug != "" {
 		stats.PublishedPageURL = "https://page.kampai.dev/p/" + lp.Slug
+	}
+	if deployment, err := db.GetCompanyDeployment(company.Slug); err == nil && deployment.Status == "running" {
+		stats.DeployedAppURL = deployment.FQDN
 	}
 	if agents, err := db.GetCompanyAgentsByCompanyID(companyIDStr, userID); err == nil {
 		for _, ag := range agents {
@@ -143,6 +147,9 @@ func formatStatsForAgent(s companyStats) string {
 	b.WriteString(fmt.Sprintf("Landing pages built by AI: %d\n", s.LandingPagesCount))
 	if s.PublishedPageURL != "" {
 		b.WriteString(fmt.Sprintf("Live landing page: %s\n", s.PublishedPageURL))
+	}
+	if s.DeployedAppURL != "" {
+		b.WriteString(fmt.Sprintf("Live MVP (deployed app): %s\n", s.DeployedAppURL))
 	}
 	if len(s.ActiveAgents) > 0 {
 		b.WriteString(fmt.Sprintf("Active AI agents building the product: %s\n", strings.Join(s.ActiveAgents, ", ")))
@@ -235,15 +242,21 @@ func runLinkedinPipeline(db *database.Service, agentCfg *config.AgentsConfig, us
 	}
 
 	var brandingDoc, companyContext string
+	var docPtr *models.CompanyDoc
 	companyDoc, docErr := db.GetCompanyDoc(companyIDStr, userID)
 	if docErr == nil {
 		brandingDoc = companyDoc.BrandingDoc
 		companyContext = companyDoc.About + "\n" + companyDoc.CompanyIdea
+		docPtr = &companyDoc
 		log.Printf("%s company doc loaded (branding=%d chars)", tag, len(brandingDoc))
 	} else {
 		companyContext = company.Description
 		log.Printf("%s no company doc, using description", tag)
 	}
+
+	stats := gatherCompanyStats(db, companyIDStr, userID, company, docPtr)
+	statsBlock := formatStatsForAgent(stats)
+	log.Printf("%s gathered company stats (%d chars)", tag, len(statsBlock))
 
 	var plan string
 	cached, planErr := db.GetAgentPlan(companyIDStr, userID, "social_media")
@@ -261,7 +274,7 @@ func runLinkedinPipeline(db *database.Service, agentCfg *config.AgentsConfig, us
 	}
 
 	planID := uuid.New().String()
-	rawJSON, err := a2a.CallSocialAgent(planID, plan, brandingDoc, "", companyIDStr, "linkedin", "")
+	rawJSON, err := a2a.CallSocialAgent(planID, plan, brandingDoc, statsBlock, companyIDStr, "linkedin", "")
 	if err != nil {
 		fail("social agent failed", err)
 		return
