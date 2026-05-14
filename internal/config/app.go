@@ -40,7 +40,20 @@ type AppConfig struct {
 		Org           string `yaml:"org"`
 		TemplateRepo  string `yaml:"template_repo"`
 		TemplateOwner string `yaml:"template_owner"`
+		SSHHost       string `yaml:"ssh_host"`
 	} `yaml:"gitea"`
+	Deployer struct {
+		Enabled                bool   `yaml:"enabled"`
+		WorkerCount            int    `yaml:"worker_count"`
+		PollInterval           string `yaml:"poll_interval"`
+		CoolifyURL             string `yaml:"coolify_url"`
+		CoolifyProjectUUID     string `yaml:"coolify_project_uuid"`
+		CoolifyEnvironmentUUID string `yaml:"coolify_environment_uuid"`
+		CoolifyServerUUID      string `yaml:"coolify_server_uuid"`
+		CoolifyPrivateKeyUUID  string `yaml:"coolify_private_key_uuid"`
+		BaseDomain             string `yaml:"base_domain"`
+		TemplatePort           int    `yaml:"template_port"`
+	} `yaml:"deployer"`
 }
 
 func LoadAppConfig() (*AppConfig, error) {

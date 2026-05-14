@@ -161,6 +161,37 @@ agents:
       image: "https://placehold.co/300x200/1a0a2e/a78bfa?text=SM"
       panel_image: "https://placehold.co/480x160/1a0a2e/a78bfa?text=Social+Media+Agent"
 
+  - id: "fullstack-agent"
+    name: "FullStack Agent"
+    title: "MVP Builder"
+    status: "active"
+    cost: 500
+    hire_cost: 100
+    operation: "fullstack MVP build"
+    runs_per_day: 0
+    model:
+      planner: "claude-sonnet-4-6"
+      executor: "claude-sonnet-4-6"
+    marketplace:
+      role: "FullStack Engineer"
+      department: "Engineering"
+      tier: "LEAD"
+      metrics:
+        speed: 5
+        quality: 5
+        creativity: 4
+        autonomy: 5
+      about: "Builds your entire MVP autonomously — backend, frontend, database, and auth. Reads your idea, generates a milestone plan, writes production-ready code, and pushes to your Git repo. Only asks you for API keys or approvals when absolutely necessary."
+      capabilities:
+        - "Full-stack MVP generation"
+        - "Go backend + HTML/CSS/JS frontend"
+        - "Database schema and auth flows"
+        - "Autonomous milestone planning"
+        - "Git commit and push on completion"
+        - "Deploy with a subdomain and scale at Kampai Web Services"
+      image: "https://placehold.co/300x200/1a0a2e/f472b6?text=FSA"
+      panel_image: "https://placehold.co/480x160/1a0a2e/f472b6?text=FullStack+Agent"
+
   - id: "ceo-assistant"
     name: "CEO Assistant"
     title: "Executive Assistant"

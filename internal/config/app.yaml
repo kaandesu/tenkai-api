@@ -30,3 +30,17 @@ gitea:
   org: "kampai"
   template_repo: "fullstack-template"
   template_owner: "kampaiadmin"
+  ssh_host: "git.agentcompany.cloud" # override with GITEA_SSH_HOST env if SSH port differs
+
+deployer:
+  enabled: true
+  worker_count: 2
+  poll_interval: "10s"
+  coolify_url: "https://cloud.yomuhoudai.club"
+  # coolify_url: "https://coolify.tourkiyem.cloud/"
+  coolify_project_uuid: "" # set via COOLIFY_PROJECT_UUID env
+  coolify_environment_uuid: "" # set via COOLIFY_ENVIRONMENT_UUID env (from project/xxx/environment/yyy URL)
+  coolify_server_uuid: "" # set via COOLIFY_SERVER_UUID env
+  coolify_private_key_uuid: "" # set via COOLIFY_PRIVATE_KEY_UUID env (Coolify Keys & Tokens → Private Keys)
+  base_domain: "apps.kampai.dev"
+  template_port: 3000
