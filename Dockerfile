@@ -7,10 +7,10 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -v -o api-server cmd/api/main.go
-RUN go build -v -o scheduler cmd/scheduler/main.go
-RUN go build -v -o deployer cmd/deployer/main.go
-RUN go build -v -o supervisor cmd/supervisor/main.go
+RUN go build -v -o api-server ./cmd/api
+RUN go build -v -o scheduler ./cmd/scheduler
+RUN go build -v -o deployer ./cmd/deployer
+RUN go build -v -o supervisor ./cmd/supervisor
 
 FROM alpine:3.20.1 AS api
 WORKDIR /app
