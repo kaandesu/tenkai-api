@@ -46,3 +46,5 @@ workspace
 supervisor
 deployer
 plans
+cmd/.DS_Store
+internal/.DS_Store
