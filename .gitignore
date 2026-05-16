@@ -39,12 +39,12 @@ projects
 prompts
 debug
 scheduler
+supervisor
+deployer
 api
 !internal/*
 !cmd/*
 workspace
-supervisor
-deployer
 plans
 cmd/.DS_Store
 internal/.DS_Store
