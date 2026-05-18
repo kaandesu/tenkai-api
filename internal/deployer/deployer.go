@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/models"
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -189,6 +191,16 @@ func (d *Deployer) runDeploy(ctx context.Context, task *models.DeployTask) error
 
 	_ = d.db.UpdateCompanyDeploymentStatus(task.CompanySlug, "deploying")
 
+	envContent, envErr := d.fetchEnvFile(task.CompanySlug)
+	if envErr != nil {
+		log.Printf("[deployer] WARNING: could not fetch .env for %s: %v", task.CompanySlug, envErr)
+	} else if envContent != "" {
+		envs := parseEnvFile(envContent)
+		if err := d.coolify.BulkSetEnvVars(deployment.CoolifyAppUUID, envs); err != nil {
+			log.Printf("[deployer] WARNING: BulkSetEnvVars failed for %s: %v", task.CompanySlug, err)
+		}
+	}
+
 	log.Printf("[deployer] triggering deploy for slug=%s app=%s", task.CompanySlug, deployment.CoolifyAppUUID)
 	result, err := d.coolify.TriggerDeploy(deployment.CoolifyAppUUID)
 	if err != nil {
@@ -202,6 +214,41 @@ func (d *Deployer) runDeploy(ctx context.Context, task *models.DeployTask) error
 
 	_ = d.db.UpdateCompanyDeploymentStatus(task.CompanySlug, "running")
 	return d.db.MarkDeployTaskCompleted(task.ID)
+}
+
+func (d *Deployer) fetchEnvFile(slug string) (string, error) {
+	giteaBase := strings.TrimRight(d.cfg.GiteaURL, "/")
+	url := fmt.Sprintf("%s/api/v1/repos/%s/%s/raw/.env?ref=main&token=%s",
+		giteaBase, d.cfg.GiteaOrg, slug, d.cfg.GiteaToken)
+	resp, err := http.Get(url) //nolint:noctx
+	if err != nil {
+		return "", fmt.Errorf("fetch .env from Gitea: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("fetch .env from Gitea: status %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(resp.Body)
+	return string(b), err
+}
+
+func parseEnvFile(content string) map[string]string {
+	envs := map[string]string{}
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		idx := strings.IndexByte(line, '=')
+		if idx < 1 {
+			continue
+		}
+		envs[line[:idx]] = line[idx+1:]
+	}
+	return envs
 }
 
 func (d *Deployer) pollDeployment(ctx context.Context, slug, deploymentUUID string) error {

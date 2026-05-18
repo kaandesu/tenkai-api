@@ -123,6 +123,47 @@ func (c *CoolifyClient) CreateGitApp(slug, repoURL, branch, fqdn string) (string
 	return result.UUID, nil
 }
 
+// BulkSetEnvVars replaces all environment variables on a Coolify application.
+func (c *CoolifyClient) BulkSetEnvVars(appUUID string, envs map[string]string) error {
+	type envEntry struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	type payload struct {
+		Data []envEntry `json:"data"`
+	}
+	p := payload{}
+	for k, v := range envs {
+		p.Data = append(p.Data, envEntry{Key: k, Value: v})
+	}
+	if len(p.Data) == 0 {
+		return nil
+	}
+	body, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPatch,
+		c.baseURL+"/api/v1/applications/"+appUUID+"/envs/bulk",
+		bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	c.setAuth(req)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("bulk set envs: %w", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("bulk set envs: status %d: %s", resp.StatusCode, string(b))
+	}
+	log.Printf("[coolify] BulkSetEnvVars: set %d vars on app %s", len(p.Data), appUUID)
+	return nil
+}
+
 type TriggerResult struct {
 	DeploymentUUID string
 	ResourceUUID   string
