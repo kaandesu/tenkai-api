@@ -20,7 +20,7 @@ supervisor:
   max_agent_turns: 40
   agent_timeout: "45m"
   max_budget_usd: 5.0
-  agent_model: "gpt-5.3-codex"
+  agent_model: "gpt-5.4"
   agent_provider: "codex"
   # agent_model: "claude-haiku-4-5-20251001"
   # agent_provider: "claude"
