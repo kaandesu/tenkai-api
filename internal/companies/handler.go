@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"founders-toolkit-api/internal/build"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/gitea"
@@ -98,7 +97,7 @@ func CreateCompany(db *database.Service, agentCfg *config.AgentsConfig, appCfg *
 				return
 			}
 			_ = gc.EnsureLabels(ctx, c.Slug)
-			_ = gc.WriteFile(ctx, c.Slug, "IDEA.md", build.FormatIDEA(c), "Initial IDEA.md")
+			_ = gc.WriteFile(ctx, c.Slug, "IDEA.md", fmt.Sprintf("# %s\n\nAdd your product idea to generate a full IDEA.md.\n", c.Name), "Initial IDEA.md")
 		}(company)
 
 		response.Respond(c, http.StatusCreated, "Company created successfully", company)

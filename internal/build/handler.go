@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -33,37 +34,9 @@ func giteaClient(appCfg *config.AppConfig) *gitea.Client {
 	)
 }
 
-func FormatIDEA(company models.Company) string {
-	desc := company.Description
-	if desc == "" {
-		desc = "Not specified."
-	}
-	return fmt.Sprintf(`# %s
-
-## What this MVP should do
-
-%s
-
-## Core user flows
-
-Not specified — extract from the description above.
-
-## Must-have features
-
-Not specified — extract from the description above.
-
-## Out of scope for MVP
-
-Not specified — use your judgment for MVP scope.
-
-## Known external services
-
-Not specified — extract from the description above.
-
-## Design preferences
-
-Not specified — use clean, modern defaults.
-`, company.Name, desc)
+func GenerateIDEA(ctx context.Context, doc models.CompanyDoc) string {
+	log.Printf("[build] GenerateIDEA company=%q idea=%q", doc.CompanyName, doc.CompanyIdea)
+	return doc.CompanyIdea
 }
 
 // TriggerBuild handles POST /companies/:id/build (where :id is the company slug).
@@ -110,29 +83,23 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 		}
 		log.Printf("[build] ForkTemplate success: repoURL=%s created=%v", repoURL, repoCreated)
 
-		// If the repo was just created, Gitea initialises it asynchronously — wait for it to be ready.
+		// Wait for Gitea to finish initialising the repo branch before writing files.
 		if repoCreated {
-			time.Sleep(3 * time.Second)
+			branch := gc.DefaultBranch(ctx, slug)
+			if waitErr := gc.WaitForBranch(ctx, slug, branch, 30*time.Second); waitErr != nil {
+				log.Printf("[build] WaitForBranch warning slug=%s: %v", slug, waitErr)
+			}
 		}
 
 		if err := gc.EnsureLabels(ctx, slug); err != nil {
 			log.Printf("[build] EnsureLabels warning for slug=%s: %v", slug, err)
 		}
 
-		ideaContent := FormatIDEA(company)
+		companyDoc, _ := db.GetCompanyDoc(fmt.Sprintf("%d", company.ID), user.ID)
+		ideaContent := GenerateIDEA(ctx, companyDoc)
 		log.Printf("[build] WriteFile IDEA.md for slug=%s (%d bytes)", slug, len(ideaContent))
-		var writeErr error
-		for attempt := 1; attempt <= 3; attempt++ {
-			writeErr = gc.WriteFile(ctx, slug, "IDEA.md", ideaContent, "Add IDEA.md with project requirements")
-			if writeErr == nil {
-				break
-			}
-			log.Printf("[build] WriteFile attempt %d failed for slug=%s: %v", attempt, slug, writeErr)
-			if attempt < 3 {
-				time.Sleep(2 * time.Second)
-			}
-		}
-		if writeErr != nil {
+		if writeErr := gc.WriteFile(ctx, slug, "IDEA.md", ideaContent, "Add IDEA.md with project requirements"); writeErr != nil {
+			log.Printf("[build] WriteFile failed for slug=%s: %v", slug, writeErr)
 			response.Respond(c, http.StatusInternalServerError, "Failed to write IDEA.md: "+writeErr.Error(), nil)
 			return
 		}
@@ -184,8 +151,9 @@ func UpdateIdea(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc 
 			return
 		}
 
-		company.Description = body.Description
-		ideaContent := FormatIDEA(company)
+		companyDoc, _ := db.GetCompanyDoc(fmt.Sprintf("%d", company.ID), user.ID)
+		companyDoc.CompanyIdea = body.Description
+		ideaContent := GenerateIDEA(c.Request.Context(), companyDoc)
 
 		gc := giteaClient(appCfg)
 		ctx := c.Request.Context()
