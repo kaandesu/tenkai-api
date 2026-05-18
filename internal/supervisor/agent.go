@@ -3,10 +3,12 @@ package supervisor
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -48,6 +50,27 @@ func ensureClaudeInstalled(ctx context.Context) error {
 	return fmt.Errorf("claude CLI not available after 3 install attempts; ensure node/npm is installed and try manually: npm install -g @anthropic-ai/claude-code")
 }
 
+// writeCodexAuth writes ~/.codex/auth.json so codex can authenticate without an interactive login.
+func writeCodexAuth(apiKey string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("home dir: %w", err)
+	}
+	dir := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return fmt.Errorf("mkdir .codex: %w", err)
+	}
+	payload := map[string]string{
+		"auth_mode":      "apikey",
+		"OPENAI_API_KEY": apiKey,
+	}
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "auth.json"), data, 0600)
+}
+
 // ensureCodexInstalled checks if the codex CLI is available and installs it via npm if not.
 func ensureCodexInstalled(ctx context.Context) error {
 	for attempt := 0; attempt < 3; attempt++ {
@@ -78,7 +101,17 @@ func ensureCodexInstalled(ctx context.Context) error {
 func EnsureAgentInstalled(ctx context.Context, cfg *Config) error {
 	switch cfg.AgentProvider {
 	case "codex":
-		return ensureCodexInstalled(ctx)
+		if err := ensureCodexInstalled(ctx); err != nil {
+			return err
+		}
+		if cfg.OpenAIAPIKey != "" {
+			if err := writeCodexAuth(cfg.OpenAIAPIKey); err != nil {
+				log.Printf("[agent] WARNING: could not write codex auth.json: %v", err)
+			} else {
+				log.Printf("[agent] wrote ~/.codex/auth.json for codex authentication")
+			}
+		}
+		return nil
 	default:
 		return ensureClaudeInstalled(ctx)
 	}
