@@ -30,5 +30,7 @@ CMD ["./deployer"]
 
 FROM alpine:3.20.1 AS supervisor
 WORKDIR /app
+RUN apk add --no-cache nodejs npm git
+RUN npm install -g @openai/codex
 COPY --from=build /app/supervisor /app/supervisor
 CMD ["./supervisor"]
