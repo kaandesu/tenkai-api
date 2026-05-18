@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type Client struct {
@@ -192,6 +193,29 @@ func (c *Client) WriteFile(ctx context.Context, slug, filePath, content, commitM
 	}
 
 	return fmt.Errorf("create file: status %d body=%s", status, string(respData))
+}
+
+// WaitForBranch polls until the branch exists in the repo or the timeout expires.
+func (c *Client) WaitForBranch(ctx context.Context, slug, branch string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	path := fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", c.org, slug, branch)
+	for time.Now().Before(deadline) {
+		_, status, err := c.do(ctx, http.MethodGet, path, nil)
+		if err == nil && status == http.StatusOK {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(1 * time.Second):
+		}
+	}
+	return fmt.Errorf("branch %s not ready after %s", branch, timeout)
+}
+
+// DefaultBranch returns the default branch name for the repo (falls back to "main").
+func (c *Client) DefaultBranch(ctx context.Context, slug string) string {
+	return c.defaultBranch(ctx, slug)
 }
 
 func (c *Client) defaultBranch(ctx context.Context, slug string) string {
