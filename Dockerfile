@@ -32,5 +32,7 @@ FROM alpine:3.20.1 AS supervisor
 WORKDIR /app
 RUN apk add --no-cache nodejs npm git
 RUN npm install -g @openai/codex
+RUN git config --global user.email "supervisor@kampai.dev" && \
+    git config --global user.name "Kampai Supervisor"
 COPY --from=build /app/supervisor /app/supervisor
 CMD ["./supervisor"]

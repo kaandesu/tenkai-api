@@ -9,7 +9,13 @@ import (
 )
 
 func gitEnv() []string {
-	return append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	return append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=Kampai Supervisor",
+		"GIT_AUTHOR_EMAIL=supervisor@kampai.dev",
+		"GIT_COMMITTER_NAME=Kampai Supervisor",
+		"GIT_COMMITTER_EMAIL=supervisor@kampai.dev",
+	)
 }
 
 func cloneOrPull(ctx context.Context, repoURL, destDir string) error {
