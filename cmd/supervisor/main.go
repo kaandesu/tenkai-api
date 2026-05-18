@@ -31,11 +31,20 @@ func main() {
 		log.Fatalf("failed to build supervisor config: %v", err)
 	}
 
-	if cfg.AnthropicAPIKey == "" {
-		log.Fatal("ANTHROPIC_API_KEY env var is required")
-	}
 	if cfg.GiteaToken == "" {
 		log.Fatal("GITEA_TOKEN env var is required")
+	}
+	switch cfg.AgentProvider {
+	case "codex":
+		if cfg.OpenAIAPIKey == "" {
+			log.Fatal("OPENAI_API_KEY env var is required when agent_provider=codex")
+		}
+		log.Printf("[supervisor] agent_provider=codex key=sk-...%s", cfg.OpenAIAPIKey[max(0, len(cfg.OpenAIAPIKey)-4):])
+	default:
+		if cfg.AnthropicAPIKey == "" {
+			log.Fatal("ANTHROPIC_API_KEY env var is required when agent_provider=claude")
+		}
+		log.Printf("[supervisor] agent_provider=claude key present=%v", cfg.AnthropicAPIKey != "")
 	}
 
 	db := database.New()
