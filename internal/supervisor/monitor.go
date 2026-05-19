@@ -1,12 +1,16 @@
 package supervisor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"founders-toolkit-api/internal/crypto"
+	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/gitea"
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -234,7 +238,7 @@ func processAssessment(ctx context.Context, af assessmentFile, slug string, gc *
 }
 
 // pollIssues checks for resolved issues and writes .resolved/ files.
-func pollIssues(ctx context.Context, workspaceDir, companySlug string, gc *gitea.Client) {
+func pollIssues(ctx context.Context, workspaceDir, companySlug string, gc *gitea.Client, db *database.Service, coolifyURL, coolifyToken string) {
 	resolvedDir := filepath.Join(workspaceDir, ".resolved")
 	_ = os.MkdirAll(resolvedDir, 0755)
 	envFile := filepath.Join(workspaceDir, ".env")
@@ -257,7 +261,7 @@ func pollIssues(ctx context.Context, workspaceDir, companySlug string, gc *gitea
 				if !strings.HasPrefix(issue.Title, prefix) {
 					continue
 				}
-				handleIssueUpdate(ctx, issue, workspaceDir, envFile, resolvedDir, companySlug, gc)
+				handleIssueUpdate(ctx, issue, workspaceDir, envFile, resolvedDir, companySlug, gc, db, coolifyURL, coolifyToken)
 			}
 		}
 	}
@@ -272,7 +276,7 @@ func hasLabel(issue gitea.Issue, name string) bool {
 	return false
 }
 
-func handleIssueUpdate(ctx context.Context, issue gitea.Issue, workspaceDir, envFile, resolvedDir, slug string, gc *gitea.Client) {
+func handleIssueUpdate(ctx context.Context, issue gitea.Issue, workspaceDir, envFile, resolvedDir, slug string, gc *gitea.Client, db *database.Service, coolifyURL, coolifyToken string) {
 	// Support both old format ([env]/[approval]) and new format ([ENV:KEY]/[APPROVAL:SLUG]).
 	isEnv := strings.Contains(issue.Title, "[env]") || strings.Contains(issue.Title, "[ENV:")
 	isApproval := strings.Contains(issue.Title, "[approval]") || strings.Contains(issue.Title, "[APPROVAL:")
@@ -324,6 +328,22 @@ func handleIssueUpdate(ctx context.Context, issue gitea.Issue, workspaceDir, env
 		}
 		_ = gc.UpdateIssueLabels(ctx, slug, issue.ID, []string{"validated"}, []string{"inputed"})
 		_ = gc.CloseIssue(ctx, slug, issue.ID)
+
+		if db != nil && coolifyURL != "" && coolifyToken != "" {
+			if deployment, err := db.GetCompanyDeployment(slug); err == nil {
+				if raw, readErr := os.ReadFile(envFile); readErr == nil {
+					envs := parseEnvContent(string(raw))
+					if setErr := coolifyBulkSetEnvVars(coolifyURL, coolifyToken, deployment.CoolifyAppUUID, envs); setErr != nil {
+						log.Printf("[monitor] coolify env update failed for %s: %v", slug, setErr)
+					} else if _, trigErr := coolifyTriggerDeploy(coolifyURL, coolifyToken, deployment.CoolifyAppUUID); trigErr != nil {
+						log.Printf("[monitor] coolify redeploy failed for %s: %v", slug, trigErr)
+					} else {
+						log.Printf("[monitor] coolify env updated and redeploy triggered for %s", slug)
+					}
+				}
+			}
+		}
+
 		return
 	}
 
@@ -349,6 +369,120 @@ func handleIssueUpdate(ctx context.Context, issue gitea.Issue, workspaceDir, env
 			_ = gc.CloseIssue(ctx, slug, issue.ID)
 		}
 	}
+}
+
+// SyncEnvToCoolify reads the workspace .env and pushes all vars to the Coolify
+// deployment for the given slug. If triggerRedeploy is true it also starts a new
+// deployment so the running container picks up the changes immediately.
+// Silently skips when there is no deployment record yet or the .env is absent.
+func SyncEnvToCoolify(slug, envFile string, db *database.Service, coolifyURL, coolifyToken string, triggerRedeploy bool) {
+	if db == nil || coolifyURL == "" || coolifyToken == "" {
+		return
+	}
+	deployment, err := db.GetCompanyDeployment(slug)
+	if err != nil {
+		return // not deployed yet
+	}
+	raw, err := os.ReadFile(envFile)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	envs := parseEnvContent(string(raw))
+	if len(envs) == 0 {
+		return
+	}
+	if err := coolifyBulkSetEnvVars(coolifyURL, coolifyToken, deployment.CoolifyAppUUID, envs); err != nil {
+		log.Printf("[supervisor] coolify env sync failed for %s: %v", slug, err)
+		return
+	}
+	if triggerRedeploy {
+		if _, err := coolifyTriggerDeploy(coolifyURL, coolifyToken, deployment.CoolifyAppUUID); err != nil {
+			log.Printf("[supervisor] coolify redeploy after env sync failed for %s: %v", slug, err)
+		} else {
+			log.Printf("[supervisor] coolify env synced and redeployed for %s", slug)
+		}
+	} else {
+		log.Printf("[supervisor] coolify env synced for %s", slug)
+	}
+}
+
+func parseEnvContent(content string) map[string]string {
+	envs := map[string]string{}
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		idx := strings.IndexByte(line, '=')
+		if idx < 1 {
+			continue
+		}
+		envs[line[:idx]] = line[idx+1:]
+	}
+	return envs
+}
+
+func coolifyBulkSetEnvVars(baseURL, token, appUUID string, envs map[string]string) error {
+	type entry struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	type payload struct {
+		Data []entry `json:"data"`
+	}
+	p := payload{}
+	for k, v := range envs {
+		p.Data = append(p.Data, entry{Key: k, Value: v})
+	}
+	if len(p.Data) == 0 {
+		return nil
+	}
+	body, _ := json.Marshal(p)
+	req, err := http.NewRequest(http.MethodPatch,
+		strings.TrimRight(baseURL, "/")+"/api/v1/applications/"+appUUID+"/envs/bulk",
+		bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		b, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("status %d: %s", resp.StatusCode, string(b))
+	}
+	return nil
+}
+
+func coolifyTriggerDeploy(baseURL, token, appUUID string) (string, error) {
+	req, err := http.NewRequest(http.MethodGet,
+		strings.TrimRight(baseURL, "/")+"/api/v1/deploy?uuid="+appUUID, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("status %d: %s", resp.StatusCode, string(body))
+	}
+	var result struct {
+		Deployments []struct {
+			DeploymentUUID string `json:"deployment_uuid"`
+		} `json:"deployments"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil || len(result.Deployments) == 0 {
+		return "", nil
+	}
+	return result.Deployments[0].DeploymentUUID, nil
 }
 
 func extractApprovalSlug(title string) string {

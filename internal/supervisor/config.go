@@ -25,6 +25,9 @@ type Config struct {
 
 	AnthropicAPIKey string
 	OpenAIAPIKey    string
+
+	CoolifyURL   string
+	CoolifyToken string
 }
 
 func NewConfig(appCfg *config.AppConfig) (*Config, error) {
@@ -72,7 +75,9 @@ func NewConfig(appCfg *config.AppConfig) (*Config, error) {
 		GiteaOrg:           appCfg.Gitea.Org,
 		GiteaTemplateRepo:  appCfg.Gitea.TemplateRepo,
 		GiteaTemplateOwner: appCfg.Gitea.TemplateOwner,
-		AnthropicAPIKey:    os.Getenv("ANTHROPIC_API_KEY"),
-		OpenAIAPIKey:       os.Getenv("OPENAI_API_KEY"),
+		AnthropicAPIKey: os.Getenv("ANTHROPIC_API_KEY"),
+		OpenAIAPIKey:    os.Getenv("OPENAI_API_KEY"),
+		CoolifyURL:      appCfg.Deployer.CoolifyURL,
+		CoolifyToken:    os.Getenv("COOLIFY_TOKEN"),
 	}, nil
 }

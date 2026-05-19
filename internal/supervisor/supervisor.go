@@ -168,6 +168,7 @@ func (s *Supervisor) workerLoop(ctx context.Context, workerID string) {
 
 func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error {
 	workspaceDir := filepath.Join(s.cfg.WorkspaceDir, task.CompanySlug)
+	envFile := filepath.Join(workspaceDir, ".env")
 	// Only create the parent; git clone will create the slug dir itself
 	if err := os.MkdirAll(s.cfg.WorkspaceDir, 0755); err != nil {
 		return fmt.Errorf("create workspace root: %w", err)
@@ -178,6 +179,10 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 	if err := cloneOrPull(ctx, repoURL, workspaceDir); err != nil {
 		return fmt.Errorf("git sync: %w", err)
 	}
+
+	// Sync whatever is currently in .env to Coolify so the live app is up-to-date
+	// before the agent runs. triggerRedeploy=true so the container picks up the vars.
+	SyncEnvToCoolify(task.CompanySlug, envFile, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken, true)
 
 	// 2. Read IDEA.md — local first, fall back to Gitea API if missing from clone
 	ideaPath := filepath.Join(workspaceDir, "IDEA.md")
@@ -214,7 +219,7 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 	defer monitorCancel()
 
 	go watchNeeds(monitorCtx, workspaceDir, task.CompanySlug, s.gc)
-	go pollIssues(monitorCtx, workspaceDir, task.CompanySlug, s.gc)
+	go pollIssues(monitorCtx, workspaceDir, task.CompanySlug, s.gc, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken)
 
 	result, err := spawnAgent(agentCtx, workspaceDir, s.cfg)
 	monitorCancel()
@@ -230,6 +235,10 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 	if err := commitAndPush(ctx, workspaceDir, "MVP complete"); err != nil {
 		log.Printf("[supervisor] final push warning (may be clean): %v", err)
 	}
+
+	// Sync final .env state to Coolify. No redeploy here — the deploy task
+	// queued by queueDeploy will do the full TriggerDeploy with the updated vars.
+	SyncEnvToCoolify(task.CompanySlug, envFile, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken, false)
 
 	return nil
 }
