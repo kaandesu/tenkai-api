@@ -406,6 +406,83 @@ func SyncEnvToCoolify(slug, envFile string, db *database.Service, coolifyURL, co
 	}
 }
 
+// RestoreEnvFromCoolify fetches the env vars stored in the Coolify deployment and
+// merges them into the local .env file. Existing keys in .env are NOT overwritten
+// — local wins. This is called right after cloneOrPull so a fresh workspace
+// recovers any vars that weren't committed to the repo.
+func RestoreEnvFromCoolify(slug, envFile string, db *database.Service, coolifyURL, coolifyToken string) {
+	if db == nil || coolifyURL == "" || coolifyToken == "" {
+		return
+	}
+	deployment, err := db.GetCompanyDeployment(slug)
+	if err != nil {
+		return
+	}
+	remote, err := coolifyGetEnvVars(coolifyURL, coolifyToken, deployment.CoolifyAppUUID)
+	if err != nil {
+		log.Printf("[supervisor] coolify env restore failed for %s: %v", slug, err)
+		return
+	}
+	if len(remote) == 0 {
+		return
+	}
+
+	// Read whatever is already on disk so we don't overwrite local values.
+	existing := map[string]bool{}
+	if raw, readErr := os.ReadFile(envFile); readErr == nil {
+		for k := range parseEnvContent(string(raw)) {
+			existing[k] = true
+		}
+	}
+
+	wrote := 0
+	for k, v := range remote {
+		if existing[k] {
+			continue
+		}
+		if err := writeEnvVar(envFile, k, v); err != nil {
+			log.Printf("[supervisor] write restored env %s for %s: %v", k, slug, err)
+		} else {
+			wrote++
+		}
+	}
+	if wrote > 0 {
+		log.Printf("[supervisor] restored %d env var(s) from coolify for %s", wrote, slug)
+	}
+}
+
+func coolifyGetEnvVars(baseURL, token, appUUID string) (map[string]string, error) {
+	req, err := http.NewRequest(http.MethodGet,
+		strings.TrimRight(baseURL, "/")+"/api/v1/applications/"+appUUID+"/envs", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, string(body))
+	}
+	var entries []struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("decode envs: %w", err)
+	}
+	result := make(map[string]string, len(entries))
+	for _, e := range entries {
+		if e.Key != "" {
+			result[e.Key] = e.Value
+		}
+	}
+	return result, nil
+}
+
 func parseEnvContent(content string) map[string]string {
 	envs := map[string]string{}
 	for _, line := range strings.Split(content, "\n") {

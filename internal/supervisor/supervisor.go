@@ -180,6 +180,10 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 		return fmt.Errorf("git sync: %w", err)
 	}
 
+	// Pull env vars from the Coolify deployment back into the local .env so a fresh
+	// workspace (e.g. after a container redeploy wiped the volume) recovers them.
+	RestoreEnvFromCoolify(task.CompanySlug, envFile, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken)
+
 	// Sync whatever is currently in .env to Coolify so the live app is up-to-date
 	// before the agent runs. triggerRedeploy=true so the container picks up the vars.
 	SyncEnvToCoolify(task.CompanySlug, envFile, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken, true)
