@@ -150,11 +150,11 @@ func (c *Client) WriteFile(ctx context.Context, slug, filePath, content, commitM
 		}
 	}
 
-	// Create new file. Omit branch so Gitea initialises the default branch on an empty repo.
 	log.Printf("[gitea] creating file %s", filePath)
 	respData, status, err := c.do(ctx, http.MethodPost, contentsPath, createFileReq{
 		Message: commitMsg,
 		Content: encoded,
+		Branch:  branch,
 	})
 	if err != nil {
 		return fmt.Errorf("create file: %w", err)

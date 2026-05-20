@@ -14,7 +14,7 @@ scheduler:
 
 supervisor:
   enabled: true
-  worker_count: 2
+  worker_count: 10
   poll_interval: "10s"
   workspace_dir: "./workspace"
   max_agent_turns: 40

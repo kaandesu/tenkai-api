@@ -83,12 +83,11 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 		}
 		log.Printf("[build] ForkTemplate success: repoURL=%s created=%v", repoURL, repoCreated)
 
-		// Wait for Gitea to finish initialising the repo branch before writing files.
-		if repoCreated {
-			branch := gc.DefaultBranch(ctx, slug)
-			if waitErr := gc.WaitForBranch(ctx, slug, branch, 30*time.Second); waitErr != nil {
-				log.Printf("[build] WaitForBranch warning slug=%s: %v", slug, waitErr)
-			}
+		// Always wait for the branch — even if the repo existed already it may have
+		// been created only seconds ago by a previous request that failed after this step.
+		branch := gc.DefaultBranch(ctx, slug)
+		if waitErr := gc.WaitForBranch(ctx, slug, branch, 30*time.Second); waitErr != nil {
+			log.Printf("[build] WaitForBranch warning slug=%s: %v", slug, waitErr)
 		}
 
 		if err := gc.EnsureLabels(ctx, slug); err != nil {
