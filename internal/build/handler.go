@@ -106,6 +106,28 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 		hash := sha256.Sum256([]byte(ideaContent))
 		ideaHash := fmt.Sprintf("%x", hash)
 
+		// Generate product plan and write it to the repo + create approval issue immediately.
+		var planJSONB models.JSONB
+		productPlan, planErr := generateProductPlan(ctx, ideaContent, slug, os.Getenv("ANTHROPIC_API_KEY"))
+		if planErr != nil {
+			log.Printf("[build] product plan generation failed for slug=%s: %v", slug, planErr)
+		} else {
+			planBytes, _ := json.MarshalIndent(productPlan, "", "  ")
+			if writeErr := gc.WriteFile(ctx, slug, ".plan/product-plan.json", string(planBytes), "Add product plan"); writeErr != nil {
+				log.Printf("[build] WriteFile product-plan.json failed for slug=%s: %v", slug, writeErr)
+			}
+			pendingLabels, _ := gc.GetOrCreateLabelIDs(ctx, slug, []string{"pending"})
+			issueBody := formatProductPlanIssueBody(productPlan)
+			if _, issueErr := gc.CreateIssue(ctx, slug, gitea.IssueCreate{
+				Title:  fmt.Sprintf("[%s][APPROVAL:product-plan] Review and approve product plan", slug),
+				Body:   issueBody,
+				Labels: pendingLabels,
+			}); issueErr != nil {
+				log.Printf("[build] create product plan issue failed for slug=%s: %v", slug, issueErr)
+			}
+			planJSONB = models.JSONB(planBytes)
+		}
+
 		task := models.BuildTask{
 			ID:          uuid.New().String(),
 			CompanyID:   company.ID,
@@ -113,6 +135,7 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 			RepoURL:     repoURL,
 			Status:      "queued",
 			IdeaHash:    ideaHash,
+			Plan:        planJSONB,
 			MaxRetries:  3,
 		}
 		if err := db.CreateBuildTask(&task); err != nil {
@@ -175,6 +198,54 @@ func UpdateIdea(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc 
 	}
 }
 
+// buildStatusResponse is the enriched shape returned by GetBuildStatus.
+type buildStatusResponse struct {
+	ID               string           `json:"id"`
+	Status           string           `json:"status"`
+	ErrorMsg         string           `json:"error_msg,omitempty"`
+	ProductVision    string           `json:"product_vision,omitempty"`
+	Features         []ProductFeature `json:"features,omitempty"`
+	PrimaryFlow      []string         `json:"primary_flow,omitempty"`
+	KeyDecisions     []string         `json:"key_decisions,omitempty"`
+	CurrentMilestone string           `json:"current_milestone,omitempty"`
+	Milestones       []milestoneStatus `json:"milestones,omitempty"`
+	BlockedOn        []string         `json:"blocked_on,omitempty"`
+	UpdatedAt        string           `json:"updated_at"`
+}
+
+type milestoneStatus struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Owner  string `json:"owner,omitempty"`
+	Status string `json:"status"`
+	Agent  string `json:"agent,omitempty"`
+	Notes  string `json:"notes,omitempty"`
+}
+
+// agentProgress mirrors the supervisor's Progress struct for JSON unmarshalling.
+type agentProgress struct {
+	CurrentMilestone string                     `json:"current_milestone"`
+	Milestones       map[string]milestoneDetail `json:"milestones"`
+	BlockedOn        []string                   `json:"blocked_on"`
+}
+
+type milestoneDetail struct {
+	Status string `json:"status"`
+	Agent  string `json:"agent"`
+	Notes  string `json:"notes"`
+}
+
+// agentPlan mirrors the supervisor's Plan struct for JSON unmarshalling.
+type agentPlan struct {
+	Milestones []agentMilestone `json:"milestones"`
+}
+
+type agentMilestone struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Owner string `json:"owner"`
+}
+
 // GetBuildStatus handles GET /companies/:id/build/status.
 func GetBuildStatus(db *database.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -199,7 +270,77 @@ func GetBuildStatus(db *database.Service) gin.HandlerFunc {
 			return
 		}
 
-		response.Respond(c, http.StatusOK, "Build status", task)
+		out := buildStatusResponse{
+			ID:        task.ID,
+			Status:    task.Status,
+			ErrorMsg:  task.ErrorMsg,
+			UpdatedAt: task.UpdatedAt.UTC().Format(time.RFC3339),
+		}
+
+		// Unmarshal product plan (stored by TriggerBuild).
+		var productPlan ProductPlan
+		if len(task.Plan) > 0 {
+			if err := json.Unmarshal(task.Plan, &productPlan); err == nil {
+				out.ProductVision = productPlan.ProductVision
+				out.Features = productPlan.Features
+				out.PrimaryFlow = productPlan.PrimaryFlow
+				out.KeyDecisions = productPlan.KeyDecisions
+			} else {
+				// Fallback: plan may be the old technical milestone format — try that.
+				var oldPlan agentPlan
+				if json.Unmarshal(task.Plan, &oldPlan) == nil && len(oldPlan.Milestones) > 0 {
+					for _, m := range oldPlan.Milestones {
+						out.Milestones = append(out.Milestones, milestoneStatus{
+							ID:     m.ID,
+							Title:  m.Title,
+							Owner:  m.Owner,
+							Status: "todo",
+						})
+					}
+				}
+			}
+		}
+
+		// Unmarshal progress (synced from workspace progress.json by watchProgress).
+		if len(task.Progress) > 0 {
+			var prog agentProgress
+			if json.Unmarshal(task.Progress, &prog) == nil {
+				out.CurrentMilestone = prog.CurrentMilestone
+				out.BlockedOn = prog.BlockedOn
+
+				// Merge milestone progress with plan milestones if we have both.
+				if len(productPlan.Features) > 0 || len(out.Milestones) == 0 {
+					// Build milestones from the agent's plan embedded in progress keys.
+					// progress.json has milestone IDs as keys; titles come from the workspace
+					// plan.json which we don't have here — use IDs as titles fallback.
+					for id, detail := range prog.Milestones {
+						ms := milestoneStatus{
+							ID:     id,
+							Title:  id,
+							Status: detail.Status,
+							Agent:  detail.Agent,
+							Notes:  detail.Notes,
+						}
+						// If we already have a milestone with this ID from the old plan, update it.
+						found := false
+						for i, existing := range out.Milestones {
+							if existing.ID == id {
+								out.Milestones[i].Status = detail.Status
+								out.Milestones[i].Agent = detail.Agent
+								out.Milestones[i].Notes = detail.Notes
+								found = true
+								break
+							}
+						}
+						if !found {
+							out.Milestones = append(out.Milestones, ms)
+						}
+					}
+				}
+			}
+		}
+
+		response.Respond(c, http.StatusOK, "Build status", out)
 	}
 }
 

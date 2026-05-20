@@ -8,6 +8,7 @@ import (
 	"founders-toolkit-api/internal/crypto"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/gitea"
+	"founders-toolkit-api/models"
 	"io"
 	"log"
 	"net/http"
@@ -367,6 +368,26 @@ func handleIssueUpdate(ctx context.Context, issue gitea.Issue, workspaceDir, env
 			}
 			_ = os.WriteFile(fname, b, 0644)
 			_ = gc.CloseIssue(ctx, slug, issue.ID)
+		}
+	}
+}
+
+// watchProgress polls the agent's .plan/progress.json every 10 seconds and syncs
+// it into the build_tasks.progress column so the status API reflects live state.
+func watchProgress(ctx context.Context, workspaceDir, taskID string, db *database.Service) {
+	progressFile := filepath.Join(workspaceDir, ".plan", "progress.json")
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			raw, err := os.ReadFile(progressFile)
+			if err != nil {
+				continue
+			}
+			_ = db.UpdateBuildTaskProgress(taskID, models.JSONB(raw))
 		}
 	}
 }

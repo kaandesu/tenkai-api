@@ -1119,6 +1119,12 @@ func (s *Service) UpdateBuildTaskPlan(id string, plan models.JSONB) error {
 		Update("plan", plan).Error
 }
 
+func (s *Service) UpdateBuildTaskProgress(id string, progress models.JSONB) error {
+	return s.DB.Model(&models.BuildTask{}).
+		Where("id = ?", id).
+		Update("progress", progress).Error
+}
+
 // ── deploy_tasks (ephemeral queue) ──────────────────────────────────────────
 
 func (s *Service) CreateDeployTask(task *models.DeployTask) error {

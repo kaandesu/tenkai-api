@@ -188,34 +188,7 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 	// before the agent runs. triggerRedeploy=true so the container picks up the vars.
 	SyncEnvToCoolify(task.CompanySlug, envFile, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken, true)
 
-	// 2. Read IDEA.md — local first, fall back to Gitea API if missing from clone
-	ideaPath := filepath.Join(workspaceDir, "IDEA.md")
-	ideaBytes, err := os.ReadFile(ideaPath)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			return fmt.Errorf("read IDEA.md: %w", err)
-		}
-		log.Printf("[supervisor] IDEA.md not in clone for %s, fetching from Gitea", task.CompanySlug)
-		content, fetchErr := s.gc.ReadFile(ctx, task.CompanySlug, "IDEA.md")
-		if fetchErr != nil {
-			return fmt.Errorf("IDEA.md missing from repo and Gitea API (%s): %w", task.RepoURL, fetchErr)
-		}
-		if writeErr := os.WriteFile(ideaPath, []byte(content), 0644); writeErr != nil {
-			return fmt.Errorf("write IDEA.md locally: %w", writeErr)
-		}
-		ideaBytes = []byte(content)
-	}
-	ideaContent := string(ideaBytes)
-
-	// 3. Generate plan
-	plan, err := generatePlan(ctx, ideaContent, workspaceDir, task.CompanySlug, s.cfg.AnthropicAPIKey)
-	if err != nil {
-		return fmt.Errorf("generate plan: %w", err)
-	}
-	planBytes, _ := json.Marshal(plan)
-	_ = s.db.UpdateBuildTaskPlan(task.ID, models.JSONB(planBytes))
-
-	// 4+5. Spawn agent + monitor concurrently
+	// 2. Spawn agent + monitor concurrently
 	agentCtx, agentCancel := context.WithTimeout(ctx, s.cfg.AgentTimeout)
 	defer agentCancel()
 
@@ -224,6 +197,7 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 
 	go watchNeeds(monitorCtx, workspaceDir, task.CompanySlug, s.gc)
 	go pollIssues(monitorCtx, workspaceDir, task.CompanySlug, s.gc, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken)
+	go watchProgress(monitorCtx, workspaceDir, task.ID, s.db)
 
 	result, err := spawnAgent(agentCtx, workspaceDir, s.cfg)
 	monitorCancel()
