@@ -72,6 +72,15 @@ func GenerateCompanyDocs(input DocInput) (branding, design, preference string, e
 	return br.val, dr.val, pr.val, nil
 }
 
+func PolishIdea(rawIdea string) (string, error) {
+	client := openai.NewClient(option.WithAPIKey(os.Getenv("OPENAI_API_KEY")))
+	prompt := fmt.Sprintf(
+		"You are an editor. The following is a founder's product idea. Fix any typos and grammar mistakes. Make the idea clear and well-written. IMPORTANT: Never suggest implementation details, technologies, frameworks, or HOW it should be built — only clarify WHAT the product is and does. Output only the cleaned-up idea text, no extra commentary.\n\nIdea: %s",
+		rawIdea,
+	)
+	return callOpenAI(client, prompt)
+}
+
 func callOpenAI(client openai.Client, prompt string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
