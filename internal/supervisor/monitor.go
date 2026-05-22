@@ -90,18 +90,16 @@ func syncAssessmentIssues(ctx context.Context, af assessmentFile, slug string, g
 				break
 			}
 		}
-		bodyData := map[string]any{
-			"key":                   ev.Key,
-			"description":           ev.Description,
-			"required_by_milestone": milestone,
+		envBody := fmt.Sprintf("**Key:** `%s`\n\n%s", ev.Key, ev.Description)
+		if milestone != "" {
+			envBody += fmt.Sprintf("\n\n*Required by: %s*", milestone)
 		}
 		if setupSteps != "" {
-			bodyData["setup_steps"] = setupSteps
+			envBody += fmt.Sprintf("\n\n**Setup:** %s", setupSteps)
 		}
-		bodyJSON, _ := json.MarshalIndent(bodyData, "", "  ")
 		if _, err := gc.CreateIssue(ctx, slug, gitea.IssueCreate{
 			Title:  title,
-			Body:   string(bodyJSON),
+			Body:   envBody,
 			Labels: requestedLabels,
 		}); err != nil {
 			log.Printf("[monitor] create ENV issue %s: %v", ev.Key, err)
@@ -113,15 +111,13 @@ func syncAssessmentIssues(ctx context.Context, af assessmentFile, slug string, g
 			continue
 		}
 		title := fmt.Sprintf("[%s][APPROVAL:%s] %s", slug, ap.Slug, ap.Title)
-		bodyData := map[string]any{
-			"slug":   ap.Slug,
-			"title":  ap.Title,
-			"reason": ap.Reason,
+		approvalBody := ap.Reason
+		if approvalBody == "" {
+			approvalBody = ap.Title
 		}
-		bodyJSON, _ := json.MarshalIndent(bodyData, "", "  ")
 		if _, err := gc.CreateIssue(ctx, slug, gitea.IssueCreate{
 			Title:  title,
-			Body:   string(bodyJSON),
+			Body:   approvalBody,
 			Labels: pendingLabels,
 		}); err != nil {
 			log.Printf("[monitor] create APPROVAL issue %s: %v", ap.Slug, err)
@@ -198,7 +194,7 @@ func processNeedsFile(ctx context.Context, data []byte, slug string, gc *gitea.C
 		if req.Service == "" {
 			title = fmt.Sprintf("[%s][env] %s", slug, req.Key)
 		}
-		body := fmt.Sprintf("The build agent needs the environment variable `%s`.\n\nReason: %s\n\nPlease respond with:\n```json\n{\"envs\": [{\""+req.Key+"\": \"your-value-here\"}]}\n```", req.Key, req.Reason)
+		body := fmt.Sprintf("**Key:** `%s`\n\n%s", req.Key, req.Reason)
 		labels, _ := gc.GetOrCreateLabelIDs(ctx, slug, []string{"requested"})
 		_, err := gc.CreateIssue(ctx, slug, gitea.IssueCreate{
 			Title:  title,
@@ -213,7 +209,10 @@ func processNeedsFile(ctx context.Context, data []byte, slug string, gc *gitea.C
 			return err
 		}
 		title := fmt.Sprintf("[%s][approval] %s", slug, req.Title)
-		body := fmt.Sprintf("%s\n\nPlease respond with:\n```json\n{\"decision\": \"approved\"}\n```\nor\n```json\n{\"decision\": \"rejected\"}\n```", req.Reason)
+		body := req.Reason
+		if body == "" {
+			body = req.Title
+		}
 		labels, _ := gc.GetOrCreateLabelIDs(ctx, slug, []string{"pending"})
 		_, err := gc.CreateIssue(ctx, slug, gitea.IssueCreate{
 			Title:  title,
@@ -355,10 +354,19 @@ func handleIssueUpdate(ctx context.Context, issue gitea.Issue, workspaceDir, env
 				decision = "rejected"
 			}
 			approvalSlug := extractApprovalSlug(issue.Title)
+			var note string
+			if comments, err := gc.GetIssueComments(ctx, slug, issue.ID); err == nil && len(comments) > 0 {
+				var p struct {
+					Note string `json:"note"`
+				}
+				_ = json.Unmarshal([]byte(comments[len(comments)-1].Body), &p)
+				note = p.Note
+			}
 			resolved := map[string]any{
 				"type":        "approval",
 				"slug":        approvalSlug,
 				"decision":    decision,
+				"note":        note,
 				"resolved_at": time.Now().UTC().Format(time.RFC3339),
 			}
 			b, _ := json.Marshal(resolved)

@@ -156,8 +156,5 @@ func formatProductPlanIssueBody(p *ProductPlan) string {
 		}
 	}
 
-	sb.WriteString("\n---\n")
-	sb.WriteString("Reply with `{\"decision\": \"approved\"}` to proceed, or `{\"decision\": \"rejected\", \"note\": \"your feedback\"}` to request changes.\n")
-
 	return sb.String()
 }

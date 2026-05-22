@@ -116,15 +116,6 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 			if writeErr := gc.WriteFile(ctx, slug, ".plan/product-plan.json", string(planBytes), "Add product plan"); writeErr != nil {
 				log.Printf("[build] WriteFile product-plan.json failed for slug=%s: %v", slug, writeErr)
 			}
-			pendingLabels, _ := gc.GetOrCreateLabelIDs(ctx, slug, []string{"pending"})
-			issueBody := formatProductPlanIssueBody(productPlan)
-			if _, issueErr := gc.CreateIssue(ctx, slug, gitea.IssueCreate{
-				Title:  fmt.Sprintf("[%s][APPROVAL:product-plan] Review and approve product plan", slug),
-				Body:   issueBody,
-				Labels: pendingLabels,
-			}); issueErr != nil {
-				log.Printf("[build] create product plan issue failed for slug=%s: %v", slug, issueErr)
-			}
 			planJSONB = models.JSONB(planBytes)
 		}
 
@@ -505,6 +496,7 @@ func RespondToIssue(db *database.Service, appCfg *config.AppConfig) gin.HandlerF
 		var body struct {
 			Envs     []map[string]string `json:"envs"`
 			Decision string              `json:"decision"`
+			Note     string              `json:"note,omitempty"`
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
 			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
@@ -539,7 +531,11 @@ func RespondToIssue(db *database.Service, appCfg *config.AppConfig) gin.HandlerF
 			addLabels = []string{"inputed"}
 			removeLabels = []string{"requested"}
 		} else if body.Decision != "" {
-			b, _ := json.Marshal(map[string]any{"decision": body.Decision})
+			comment := map[string]any{"decision": body.Decision}
+			if body.Note != "" {
+				comment["note"] = body.Note
+			}
+			b, _ := json.Marshal(comment)
 			commentBody = string(b)
 			if body.Decision == "approved" {
 				addLabels = []string{"approved"}
