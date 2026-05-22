@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 )
 
+
 // ticketRe parses [TYPE:IDENTIFIER] from an issue title.
 var ticketRe = regexp.MustCompile(`\[([A-Z]+):([^\]]+)\]`)
 
@@ -40,7 +41,7 @@ func GenerateIDEA(ctx context.Context, doc models.CompanyDoc) string {
 }
 
 // TriggerBuild handles POST /companies/:id/build (where :id is the company slug).
-func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+func TriggerBuild(db *database.Service, appCfg *config.AppConfig, agentCfg *config.AgentsConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_u, _ := c.Get("user")
 		user := _u.(models.User)
@@ -55,6 +56,21 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 		}
 		if company.UserID != user.ID {
 			response.Respond(c, http.StatusForbidden, "Forbidden", nil)
+			return
+		}
+
+		// Check credits before doing any work — but only deduct after the build is queued.
+		agent := agentCfg.FindAgentByID("fullstack-agent")
+		if agent == nil {
+			response.Respond(c, http.StatusInternalServerError, "Agent configuration not found", nil)
+			return
+		}
+		if user.Credits < int64(agent.Cost) {
+			c.JSON(http.StatusPaymentRequired, gin.H{
+				"error":     "insufficient credits",
+				"required":  agent.Cost,
+				"available": user.Credits,
+			})
 			return
 		}
 
@@ -99,11 +115,12 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 		}
 		log.Printf("[build] ForkTemplate success: repoURL=%s created=%v", repoURL, repoCreated)
 
-		// Always wait for the branch — even if the repo existed already it may have
-		// been created only seconds ago by a previous request that failed after this step.
+		// Wait for the branch to be ready — always, since template generation is async in Gitea.
 		branch := gc.DefaultBranch(ctx, slug)
 		if waitErr := gc.WaitForBranch(ctx, slug, branch, 30*time.Second); waitErr != nil {
-			log.Printf("[build] WaitForBranch warning slug=%s: %v", slug, waitErr)
+			log.Printf("[build] WaitForBranch failed slug=%s: %v", slug, waitErr)
+			response.Respond(c, http.StatusInternalServerError, "Repository branch not ready, please try again in a moment", nil)
+			return
 		}
 
 		if err := gc.EnsureLabels(ctx, slug); err != nil {
@@ -116,19 +133,6 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 			return
 		}
 
-		// Generate product plan and write it to the repo + create approval issue immediately.
-		var planJSONB models.JSONB
-		productPlan, planErr := generateProductPlan(ctx, ideaContent, slug, os.Getenv("ANTHROPIC_API_KEY"))
-		if planErr != nil {
-			log.Printf("[build] product plan generation failed for slug=%s: %v", slug, planErr)
-		} else {
-			planBytes, _ := json.MarshalIndent(productPlan, "", "  ")
-			if writeErr := gc.WriteFile(ctx, slug, ".plan/product-plan.json", string(planBytes), "Add product plan"); writeErr != nil {
-				log.Printf("[build] WriteFile product-plan.json failed for slug=%s: %v", slug, writeErr)
-			}
-			planJSONB = models.JSONB(planBytes)
-		}
-
 		task := models.BuildTask{
 			ID:          uuid.New().String(),
 			CompanyID:   company.ID,
@@ -136,13 +140,38 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 			RepoURL:     repoURL,
 			Status:      "queued",
 			IdeaHash:    ideaHash,
-			Plan:        planJSONB,
 			MaxRetries:  3,
 		}
 		if err := db.CreateBuildTask(&task); err != nil {
 			response.Respond(c, http.StatusInternalServerError, "Failed to queue build", nil)
 			return
 		}
+
+		// Deduct credits only now that the build is successfully queued.
+		if err := db.DeductUserCredits(user.ID, agent.Cost); err != nil {
+			log.Printf("[build] credit deduction failed for user=%d slug=%s: %v", user.ID, slug, err)
+			// Build is already queued — log but don't fail the response.
+		}
+
+		// Generate product plan asynchronously so the client gets the 202 immediately.
+		go func() {
+			bgCtx := context.Background()
+			apiKey := os.Getenv("ANTHROPIC_API_KEY")
+			productPlan, planErr := generateProductPlan(bgCtx, ideaContent, slug, apiKey)
+			if planErr != nil {
+				log.Printf("[build] product plan generation failed for slug=%s: %v", slug, planErr)
+				return
+			}
+			planBytes, _ := json.MarshalIndent(productPlan, "", "  ")
+			if writeErr := gc.WriteFile(bgCtx, slug, ".plan/product-plan.json", string(planBytes), "Add product plan"); writeErr != nil {
+				log.Printf("[build] WriteFile product-plan.json failed for slug=%s: %v", slug, writeErr)
+			}
+			task.Plan = models.JSONB(planBytes)
+			if updateErr := db.UpdateBuildTask(&task); updateErr != nil {
+				log.Printf("[build] UpdateBuildTask plan failed for slug=%s: %v", slug, updateErr)
+			}
+			log.Printf("[build] product plan written for slug=%s", slug)
+		}()
 
 		response.Respond(c, http.StatusAccepted, "Build queued", gin.H{"task_id": task.ID})
 	}
