@@ -1,14 +1,17 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
+	"founders-toolkit-api/internal/gitea"
 	"founders-toolkit-api/internal/response"
 	"founders-toolkit-api/models"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -104,68 +107,121 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 			"role":          user.Role,
 		}
 
+		response.Respond(c, http.StatusCreated, "User created successfully", data)
+
 		if body.Onboard != nil {
-			baseSlug := companies.GenerateSlug(body.Onboard.CompanyName)
-			company := &models.Company{
-				UserID: user.ID,
-				Name:   body.Onboard.CompanyName,
+			type onboardPayload struct {
+				Name           string
+				About          string
+				CompanyName    string
+				CompanyIdea    string
+				Involvement    int
+				BrandVibe      string
+				SelectedColors []string
 			}
-			var createErr error
-			for i := 0; i <= 10; i++ {
-				if i == 0 {
-					company.Slug = baseSlug
-				} else {
-					company.Slug = fmt.Sprintf("%s-%d", baseSlug, i+1)
-				}
-				createErr = db.CreateCompany(company)
-				if createErr == nil {
-					break
-				}
+			ob := onboardPayload{
+				Name:           body.Onboard.Name,
+				About:          body.Onboard.About,
+				CompanyName:    body.Onboard.CompanyName,
+				CompanyIdea:    body.Onboard.CompanyIdea,
+				Involvement:    body.Onboard.Involvement,
+				BrandVibe:      body.Onboard.BrandVibe,
+				SelectedColors: body.Onboard.SelectedColors,
 			}
-			if createErr != nil {
-				log.Printf("[signup] failed to create company during onboarding: %v", createErr)
-			} else {
-				if err := db.SeedCompanyAgents(company.ID, user.ID, agentCfg); err != nil {
+			go func(ob onboardPayload, userID int64) {
+				baseSlug := companies.GenerateSlug(ob.CompanyName)
+				company := &models.Company{
+					UserID: userID,
+					Name:   ob.CompanyName,
+				}
+				var createErr error
+				for i := 0; i <= 10; i++ {
+					if i == 0 {
+						company.Slug = baseSlug
+					} else {
+						company.Slug = fmt.Sprintf("%s-%d", baseSlug, i+1)
+					}
+					createErr = db.CreateCompany(company)
+					if createErr == nil {
+						break
+					}
+				}
+				if createErr != nil {
+					log.Printf("[signup] failed to create company during onboarding: %v", createErr)
+					return
+				}
+
+				if err := db.SeedCompanyAgents(company.ID, userID, agentCfg); err != nil {
 					log.Printf("[signup] failed to seed agents for company %d: %v", company.ID, err)
 				}
 
-				branding, design, preference, err := companies.GenerateCompanyDocs(companies.DocInput{
-					UserName:       body.Onboard.Name,
-					About:          body.Onboard.About,
-					CompanyName:    body.Onboard.CompanyName,
-					CompanyIdea:    body.Onboard.CompanyIdea,
-					Involvement:    body.Onboard.Involvement,
-					BrandVibe:      body.Onboard.BrandVibe,
-					SelectedColors: body.Onboard.SelectedColors,
-				})
+				polishedIdea, err := companies.PolishIdea(ob.CompanyIdea)
 				if err != nil {
-					log.Printf("[signup] failed to generate company docs: %v", err)
-				} else {
-					doc := &models.CompanyDoc{
-						UserID:         user.ID,
-						CompanyID:      company.ID,
-						UserName:       body.Onboard.Name,
-						About:          body.Onboard.About,
-						CompanyName:    body.Onboard.CompanyName,
-						CompanyIdea:    body.Onboard.CompanyIdea,
-						Involvement:    body.Onboard.Involvement,
-						BrandVibe:      body.Onboard.BrandVibe,
-						SelectedColors: models.StringArray(body.Onboard.SelectedColors),
-						BrandingDoc:    branding,
-						DesignDoc:      design,
-						PreferenceDoc:  preference,
-					}
-					if err := db.CreateCompanyDoc(doc); err != nil {
-						log.Printf("[signup] failed to save company doc: %v", err)
-					} else {
-						data["company"] = company
-						data["company_doc"] = doc
-					}
+					log.Printf("[signup] failed to polish idea, using raw: %v", err)
+					polishedIdea = ob.CompanyIdea
 				}
-			}
-		}
 
-		response.Respond(c, http.StatusCreated, "User created successfully", data)
+				type docsResult struct {
+					branding, design, preference string
+					err                          error
+				}
+				docsCh := make(chan docsResult, 1)
+				repoDone := make(chan struct{}, 1)
+
+				go func() {
+					b, d, p, err := companies.GenerateCompanyDocs(companies.DocInput{
+						UserName:       ob.Name,
+						About:          ob.About,
+						CompanyName:    ob.CompanyName,
+						CompanyIdea:    polishedIdea,
+						Involvement:    ob.Involvement,
+						BrandVibe:      ob.BrandVibe,
+						SelectedColors: ob.SelectedColors,
+					})
+					docsCh <- docsResult{b, d, p, err}
+				}()
+
+				go func() {
+					defer close(repoDone)
+					gc := gitea.NewClient(appCfg.Gitea.URL, os.Getenv("GITEA_TOKEN"), appCfg.Gitea.Org)
+					ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+					defer cancel()
+					if _, _, err := gc.ForkTemplate(ctx, company.Slug, appCfg.Gitea.TemplateOwner, appCfg.Gitea.TemplateRepo); err != nil {
+						log.Printf("[signup] failed to create Gitea repo for %s: %v", company.Slug, err)
+						return
+					}
+					_ = gc.EnsureLabels(ctx, company.Slug)
+					_ = gc.WriteFile(ctx, company.Slug, "idea.md",
+						fmt.Sprintf("# %s\n\n%s\n", ob.CompanyName, polishedIdea), "Initial idea")
+				}()
+
+				dr := <-docsCh
+				<-repoDone
+
+				if dr.err != nil {
+					log.Printf("[signup] failed to generate company docs: %v", dr.err)
+					return
+				}
+
+				doc := &models.CompanyDoc{
+					UserID:         userID,
+					CompanyID:      company.ID,
+					UserName:       ob.Name,
+					About:          ob.About,
+					CompanyName:    ob.CompanyName,
+					CompanyIdea:    polishedIdea,
+					Involvement:    ob.Involvement,
+					BrandVibe:      ob.BrandVibe,
+					SelectedColors: models.StringArray(ob.SelectedColors),
+					BrandingDoc:    dr.branding,
+					DesignDoc:      dr.design,
+					PreferenceDoc:  dr.preference,
+				}
+				if err := db.CreateCompanyDoc(doc); err != nil {
+					log.Printf("[signup] failed to save company doc: %v", err)
+				}
+			}(ob, user.ID)
+		}
 	}
 }
 
