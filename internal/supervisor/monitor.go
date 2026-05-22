@@ -19,10 +19,12 @@ import (
 )
 
 type needsEnv struct {
-	Type    string `json:"type"`
-	Key     string `json:"key"`
-	Reason  string `json:"reason"`
-	Service string `json:"service"`
+	Type        string `json:"type"`
+	Key         string `json:"key"`
+	Reason      string `json:"reason"`      // legacy field
+	Description string `json:"description"` // preferred field
+	Service     string `json:"service"`     // legacy field
+	Milestone   string `json:"milestone"`   // preferred field
 }
 
 type needsApproval struct {
@@ -106,30 +108,21 @@ func syncAssessmentIssues(ctx context.Context, af assessmentFile, slug string, g
 		}
 	}
 
-	for _, ap := range af.Approvals {
-		if issueExistsForKey(existing, "APPROVAL", ap.Slug) {
-			continue
-		}
-		title := fmt.Sprintf("[%s][APPROVAL:%s] %s", slug, ap.Slug, ap.Title)
-		approvalBody := ap.Reason
-		if approvalBody == "" {
-			approvalBody = ap.Title
-		}
-		if _, err := gc.CreateIssue(ctx, slug, gitea.IssueCreate{
-			Title:  title,
-			Body:   approvalBody,
-			Labels: pendingLabels,
-		}); err != nil {
-			log.Printf("[monitor] create APPROVAL issue %s: %v", ap.Slug, err)
-		}
-	}
+	// Approval issues are NOT created from the assessment — the agent pitches
+	// big decisions individually via .needs/approval-*.json (section 17 of AGENTS.md).
+	_ = pendingLabels
 	return nil
 }
 
 func issueExistsForKey(issues []gitea.Issue, issueType, key string) bool {
 	needle := "[" + issueType + ":" + key + "]"
+	legacyNeedle := "[" + strings.ToLower(issueType) + "]"
 	for _, issue := range issues {
 		if strings.Contains(issue.Title, needle) {
+			return true
+		}
+		// Catch legacy format: [env] KEY or [approval] title — key appears verbatim in title
+		if strings.Contains(issue.Title, legacyNeedle) && strings.Contains(issue.Title, key) {
 			return true
 		}
 	}
@@ -190,11 +183,28 @@ func processNeedsFile(ctx context.Context, data []byte, slug string, gc *gitea.C
 		if err := json.Unmarshal(data, &req); err != nil {
 			return err
 		}
-		title := fmt.Sprintf("[%s][env][%s] %s", slug, req.Service, req.Key)
-		if req.Service == "" {
-			title = fmt.Sprintf("[%s][env] %s", slug, req.Key)
+		existing, _ := gc.ListIssues(ctx, slug, "all")
+		if issueExistsForKey(existing, "ENV", req.Key) {
+			return nil
 		}
-		body := fmt.Sprintf("**Key:** `%s`\n\n%s", req.Key, req.Reason)
+		desc := req.Description
+		if desc == "" {
+			desc = req.Reason
+		}
+		milestone := req.Milestone
+		if milestone == "" {
+			milestone = req.Service
+		}
+		var title string
+		if milestone != "" {
+			title = fmt.Sprintf("[%s][ENV:%s][%s] %s", slug, req.Key, milestone, desc)
+		} else {
+			title = fmt.Sprintf("[%s][ENV:%s] %s", slug, req.Key, desc)
+		}
+		body := fmt.Sprintf("**Key:** `%s`\n\n%s", req.Key, desc)
+		if milestone != "" {
+			body += fmt.Sprintf("\n\n*Required by: %s*", milestone)
+		}
 		labels, _ := gc.GetOrCreateLabelIDs(ctx, slug, []string{"requested"})
 		_, err := gc.CreateIssue(ctx, slug, gitea.IssueCreate{
 			Title:  title,
@@ -208,7 +218,11 @@ func processNeedsFile(ctx context.Context, data []byte, slug string, gc *gitea.C
 		if err := json.Unmarshal(data, &req); err != nil {
 			return err
 		}
-		title := fmt.Sprintf("[%s][approval] %s", slug, req.Title)
+		existing, _ := gc.ListIssues(ctx, slug, "all")
+		if issueExistsForKey(existing, "APPROVAL", req.Slug) {
+			return nil
+		}
+		title := fmt.Sprintf("[%s][APPROVAL:%s] %s", slug, req.Slug, req.Title)
 		body := req.Reason
 		if body == "" {
 			body = req.Title

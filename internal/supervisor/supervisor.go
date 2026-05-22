@@ -82,9 +82,12 @@ func (s *Supervisor) syncAllAssessments(ctx context.Context) {
 		slug := entry.Name()
 		workspaceDir := filepath.Join(s.cfg.WorkspaceDir, slug)
 
-		// Check unprocessed first, then already-processed location.
+		// Check both filenames (pre-kickstart-assessment is the current name,
+		// pre-mvp-assessment is the legacy name), unprocessed before processed.
 		candidates := []string{
+			filepath.Join(workspaceDir, ".needs", "pre-kickstart-assessment.json"),
 			filepath.Join(workspaceDir, ".needs", "pre-mvp-assessment.json"),
+			filepath.Join(workspaceDir, ".needs", "processing", "pre-kickstart-assessment.json"),
 			filepath.Join(workspaceDir, ".needs", "processing", "pre-mvp-assessment.json"),
 		}
 		for _, path := range candidates {
