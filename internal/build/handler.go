@@ -115,14 +115,6 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig, agentCfg *conf
 		}
 		log.Printf("[build] ForkTemplate success: repoURL=%s created=%v", repoURL, repoCreated)
 
-		// Wait for the branch to be ready — always, since template generation is async in Gitea.
-		branch := gc.DefaultBranch(ctx, slug)
-		if waitErr := gc.WaitForBranch(ctx, slug, branch, 30*time.Second); waitErr != nil {
-			log.Printf("[build] WaitForBranch failed slug=%s: %v", slug, waitErr)
-			response.Respond(c, http.StatusInternalServerError, "Repository branch not ready, please try again in a moment", nil)
-			return
-		}
-
 		if err := gc.EnsureLabels(ctx, slug); err != nil {
 			log.Printf("[build] EnsureLabels warning for slug=%s: %v", slug, err)
 		}

@@ -121,10 +121,10 @@ func (c *Client) WriteFile(ctx context.Context, slug, filePath, content, commitM
 	encoded := base64.StdEncoding.EncodeToString([]byte(content))
 	contentsPath := fmt.Sprintf("/api/v1/repos/%s/%s/contents/%s", c.org, slug, filePath)
 
-	branch := c.defaultBranch(ctx, slug)
-	log.Printf("[gitea] WriteFile %s/%s/%s branch=%s", c.org, slug, filePath, branch)
+	log.Printf("[gitea] WriteFile %s/%s/%s", c.org, slug, filePath)
 
-	// Check if file already exists. Use HEAD so this works even on a fresh empty repo.
+	// Check if file already exists. Use HEAD so this works even on repos with commits.
+	// On an empty repo, HEAD is undefined — 404 is fine, falls through to create.
 	existing, status, err := c.do(ctx, http.MethodGet, contentsPath+"?ref=HEAD", nil)
 	if err != nil {
 		return fmt.Errorf("check existing file: %w", err)
@@ -133,7 +133,8 @@ func (c *Client) WriteFile(ctx context.Context, slug, filePath, content, commitM
 	if status == http.StatusOK {
 		var fc fileContent
 		if jsonErr := json.Unmarshal(existing, &fc); jsonErr == nil && fc.SHA != "" {
-			log.Printf("[gitea] file exists (sha=%s), updating", fc.SHA)
+			branch := c.defaultBranch(ctx, slug)
+			log.Printf("[gitea] file exists (sha=%s), updating on branch=%s", fc.SHA, branch)
 			updateResp, status2, err2 := c.do(ctx, http.MethodPut, contentsPath, updateFileReq{
 				Message: commitMsg,
 				Content: encoded,
@@ -150,11 +151,12 @@ func (c *Client) WriteFile(ctx context.Context, slug, filePath, content, commitM
 		}
 	}
 
+	// Create without specifying branch — Gitea uses the default branch and initializes
+	// the repo if it has no commits yet (empty repo case).
 	log.Printf("[gitea] creating file %s", filePath)
 	respData, status, err := c.do(ctx, http.MethodPost, contentsPath, createFileReq{
 		Message: commitMsg,
 		Content: encoded,
-		Branch:  branch,
 	})
 	if err != nil {
 		return fmt.Errorf("create file: %w", err)
@@ -163,9 +165,10 @@ func (c *Client) WriteFile(ctx context.Context, slug, filePath, content, commitM
 		return nil
 	}
 
-	// 422 means the file already exists — fetch SHA and update instead.
+	// 422 means the file already exists (concurrent write) — fetch SHA and update instead.
 	if status == http.StatusUnprocessableEntity {
 		log.Printf("[gitea] file already exists (422), fetching SHA to update")
+		branch := c.defaultBranch(ctx, slug)
 		existing2, status2, err2 := c.do(ctx, http.MethodGet, contentsPath+"?ref="+branch, nil)
 		if err2 != nil {
 			return fmt.Errorf("fetch existing sha: %w", err2)
