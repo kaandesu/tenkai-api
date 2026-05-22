@@ -68,6 +68,22 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 			return
 		}
 
+		// Fetch idea content early so we can (a) check for idea-change and (b) reuse below.
+		companyDoc, _ := db.GetCompanyDoc(fmt.Sprintf("%d", company.ID), user.ID)
+		ideaContent := GenerateIDEA(c.Request.Context(), companyDoc)
+		ideaHash := fmt.Sprintf("%x", sha256.Sum256([]byte(ideaContent)))
+
+		// Block re-build when the idea hasn't changed since the last completed build.
+		if lastDone, err := db.GetLastCompletedBuildTask(slug); err == nil {
+			if lastDone.IdeaHash == ideaHash {
+				response.Respond(c, http.StatusConflict, "idea_unchanged", gin.H{
+					"reason":  "idea_unchanged",
+					"message": "Your idea hasn't changed since the last build. Update your idea before building again.",
+				})
+				return
+			}
+		}
+
 		gc := giteaClient(appCfg)
 		ctx := c.Request.Context()
 
@@ -93,18 +109,12 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig) gin.HandlerFun
 		if err := gc.EnsureLabels(ctx, slug); err != nil {
 			log.Printf("[build] EnsureLabels warning for slug=%s: %v", slug, err)
 		}
-
-		companyDoc, _ := db.GetCompanyDoc(fmt.Sprintf("%d", company.ID), user.ID)
-		ideaContent := GenerateIDEA(ctx, companyDoc)
 		log.Printf("[build] WriteFile IDEA.md for slug=%s (%d bytes)", slug, len(ideaContent))
 		if writeErr := gc.WriteFile(ctx, slug, "IDEA.md", ideaContent, "Add IDEA.md with project requirements"); writeErr != nil {
 			log.Printf("[build] WriteFile failed for slug=%s: %v", slug, writeErr)
 			response.Respond(c, http.StatusInternalServerError, "Failed to write IDEA.md: "+writeErr.Error(), nil)
 			return
 		}
-
-		hash := sha256.Sum256([]byte(ideaContent))
-		ideaHash := fmt.Sprintf("%x", hash)
 
 		// Generate product plan and write it to the repo + create approval issue immediately.
 		var planJSONB models.JSONB
@@ -559,5 +569,50 @@ func RespondToIssue(db *database.Service, appCfg *config.AppConfig) gin.HandlerF
 		}
 
 		response.Respond(c, http.StatusOK, "Response submitted", nil)
+	}
+}
+
+// GetBuildHistory handles GET /companies/:id/build/history.
+func GetBuildHistory(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		_u, _ := c.Get("user")
+		user := _u.(models.User)
+
+		slug := c.Param("id")
+
+		company, err := db.FindCompanyBySlug(slug)
+		if err != nil {
+			response.Respond(c, http.StatusNotFound, "Company not found", nil)
+			return
+		}
+		if company.UserID != user.ID {
+			response.Respond(c, http.StatusForbidden, "Forbidden", nil)
+			return
+		}
+
+		tasks, err := db.GetBuildHistory(slug)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to fetch build history", nil)
+			return
+		}
+
+		type historyItem struct {
+			ID          string     `json:"id"`
+			Status      string     `json:"status"`
+			ErrorMsg    string     `json:"error_msg,omitempty"`
+			CreatedAt   string     `json:"created_at"`
+			CompletedAt *time.Time `json:"completed_at,omitempty"`
+		}
+		items := make([]historyItem, len(tasks))
+		for i, t := range tasks {
+			items[i] = historyItem{
+				ID:          t.ID,
+				Status:      t.Status,
+				ErrorMsg:    t.ErrorMsg,
+				CreatedAt:   t.CreatedAt.UTC().Format(time.RFC3339),
+				CompletedAt: t.CompletedAt,
+			}
+		}
+		response.Respond(c, http.StatusOK, "Build history", items)
 	}
 }

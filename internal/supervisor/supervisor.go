@@ -183,6 +183,16 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 		return fmt.Errorf("git sync: %w", err)
 	}
 
+	// On the first execution of a new build task (RetryCount == 0), clear plan.json and
+	// progress.json so the agent re-plans from the current product-plan.json + BUILT_FEATURES.md.
+	// On retries (RetryCount > 0) these files are left intact so the agent resumes from where it was.
+	// BUILT_FEATURES.md is never cleared — it persists as the feature registry across all builds.
+	if task.RetryCount == 0 {
+		for _, f := range []string{".plan/plan.json", ".plan/progress.json"} {
+			_ = os.Remove(filepath.Join(workspaceDir, f))
+		}
+	}
+
 	// Pull env vars from the Coolify deployment back into the local .env so a fresh
 	// workspace (e.g. after a container redeploy wiped the volume) recovers them.
 	RestoreEnvFromCoolify(task.CompanySlug, envFile, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken)

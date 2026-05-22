@@ -165,7 +165,7 @@ agents:
     name: "FullStack Agent"
     title: "MVP Builder"
     status: "active"
-    cost: 500
+    cost: 250
     hire_cost: 100
     operation: "fullstack MVP build"
     runs_per_day: 0

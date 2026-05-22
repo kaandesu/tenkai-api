@@ -125,10 +125,11 @@ func (s *Server) registerRoutes() {
 		companyGroup.POST("/:id/next-features", companies.SubmitNextFeatures(s.db))
 
 		// Build pipeline — :id here is the company slug
-		companyGroup.POST("/:id/build", build.TriggerBuild(s.db, s.appCfg))
+		companyGroup.POST("/:id/build", credits.Require(s.db, s.agentCfg, "FullStack Agent"), build.TriggerBuild(s.db, s.appCfg))
 		companyGroup.PUT("/:id/build/revision", build.SetRevision(s.db, s.appCfg))
 		companyGroup.PATCH("/:id/idea", build.UpdateIdea(s.db, s.appCfg))
 		companyGroup.GET("/:id/build/status", build.GetBuildStatus(s.db))
+		companyGroup.GET("/:id/build/history", build.GetBuildHistory(s.db))
 		companyGroup.GET("/:id/build/issues", build.ListBuildIssues(s.db, s.appCfg))
 		companyGroup.POST("/:id/build/issues/:issueId/respond", build.RespondToIssue(s.db, s.appCfg))
 

@@ -1036,6 +1036,22 @@ func (s *Service) GetLatestBuildTask(companySlug string) (models.BuildTask, erro
 	return task, err
 }
 
+func (s *Service) GetBuildHistory(companySlug string) ([]models.BuildTask, error) {
+	var tasks []models.BuildTask
+	err := s.DB.Where("company_slug = ?", companySlug).
+		Order("created_at DESC").
+		Find(&tasks).Error
+	return tasks, err
+}
+
+func (s *Service) GetLastCompletedBuildTask(companySlug string) (models.BuildTask, error) {
+	var task models.BuildTask
+	err := s.DB.Where("company_slug = ? AND status = 'completed'", companySlug).
+		Order("created_at DESC").
+		First(&task).Error
+	return task, err
+}
+
 func (s *Service) HasActiveBuildTask(companySlug string) (bool, error) {
 	var count int64
 	err := s.DB.Model(&models.BuildTask{}).
