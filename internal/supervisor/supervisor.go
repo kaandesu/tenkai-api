@@ -191,29 +191,37 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 	// before the agent runs. triggerRedeploy=true so the container picks up the vars.
 	SyncEnvToCoolify(task.CompanySlug, envFile, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken, true)
 
-	// 2. Spawn agent + monitor concurrently
+	// 2. Spawn agent — re-spawn up to 3 times if it exits before all milestones are done.
 	agentCtx, agentCancel := context.WithTimeout(ctx, s.cfg.AgentTimeout)
 	defer agentCancel()
 
-	monitorCtx, monitorCancel := context.WithCancel(agentCtx)
-	defer monitorCancel()
+	const maxRespawns = 3
+	for attempt := 0; attempt <= maxRespawns; attempt++ {
+		monitorCtx, monitorCancel := context.WithCancel(agentCtx)
+		go watchNeeds(monitorCtx, workspaceDir, task.CompanySlug, s.gc)
+		go pollIssues(monitorCtx, workspaceDir, task.CompanySlug, s.gc, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken)
+		go watchProgress(monitorCtx, workspaceDir, task.ID, s.db)
 
-	go watchNeeds(monitorCtx, workspaceDir, task.CompanySlug, s.gc)
-	go pollIssues(monitorCtx, workspaceDir, task.CompanySlug, s.gc, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken)
-	go watchProgress(monitorCtx, workspaceDir, task.ID, s.db)
+		result, err := spawnAgent(agentCtx, workspaceDir, s.cfg)
+		monitorCancel()
 
-	result, err := spawnAgent(agentCtx, workspaceDir, s.cfg)
-	monitorCancel()
+		if err != nil {
+			return fmt.Errorf("agent error: %w", err)
+		}
+		if result.ExitCode != 0 {
+			return fmt.Errorf("agent exited with code %d", result.ExitCode)
+		}
 
-	if err != nil {
-		return fmt.Errorf("agent error: %w", err)
+		if milestonesAllDone(workspaceDir) {
+			break
+		}
+		if attempt < maxRespawns {
+			log.Printf("[supervisor] agent exited with incomplete milestones (attempt %d/%d), re-spawning", attempt+1, maxRespawns)
+		}
 	}
-	if result.ExitCode != 0 {
-		return fmt.Errorf("agent exited with code %d", result.ExitCode)
-	}
 
-	// 6. Final commit and push
-	if err := commitAndPush(ctx, workspaceDir, "MVP complete"); err != nil {
+	// Push any uncommitted work the agent left behind (agent commits "MVP complete" itself).
+	if err := commitAndPush(ctx, workspaceDir, "chore: post-build sync"); err != nil {
 		log.Printf("[supervisor] final push warning (may be clean): %v", err)
 	}
 
@@ -222,6 +230,30 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 	SyncEnvToCoolify(task.CompanySlug, envFile, s.db, s.cfg.CoolifyURL, s.cfg.CoolifyToken, false)
 
 	return nil
+}
+
+// milestonesAllDone reads .plan/progress.json and returns true when every
+// milestone has status "done" or "failed" (or the file doesn't exist yet,
+// meaning the agent never wrote it — treat as not done).
+func milestonesAllDone(workspaceDir string) bool {
+	data, err := os.ReadFile(filepath.Join(workspaceDir, ".plan", "progress.json"))
+	if err != nil {
+		return false
+	}
+	var progress struct {
+		Milestones map[string]struct {
+			Status string `json:"status"`
+		} `json:"milestones"`
+	}
+	if err := json.Unmarshal(data, &progress); err != nil || len(progress.Milestones) == 0 {
+		return false
+	}
+	for _, m := range progress.Milestones {
+		if m.Status != "done" && m.Status != "failed" {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Supervisor) queueDeploy(task *models.BuildTask) {
