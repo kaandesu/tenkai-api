@@ -1,0 +1,7 @@
+from: "Kampai <noreply@kampai.dev>"
+low_credits_threshold: 200
+
+templates:
+  mvp_deployed:
+    subject: "Your MVP '{{ .CompanyName }}' is live 🚀"
+    template_file: "templates/mvp_deployed.html"
