@@ -89,18 +89,7 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig, agentCfg *conf
 		ideaContent := GenerateIDEA(c.Request.Context(), companyDoc)
 		ideaHash := fmt.Sprintf("%x", sha256.Sum256([]byte(ideaContent)))
 
-		// Block re-build when the idea hasn't changed since the last completed build.
-		if lastDone, err := db.GetLastCompletedBuildTask(slug); err == nil {
-			if lastDone.IdeaHash == ideaHash {
-				response.Respond(c, http.StatusConflict, "idea_unchanged", gin.H{
-					"reason":  "idea_unchanged",
-					"message": "Your idea hasn't changed since the last build. Update your idea before building again.",
-				})
-				return
-			}
-		}
-
-		gc := giteaClient(appCfg)
+gc := giteaClient(appCfg)
 		ctx := c.Request.Context()
 
 		log.Printf("[build] ForkTemplate start: slug=%s owner=%s repo=%s org=%s url=%s token_set=%v",
