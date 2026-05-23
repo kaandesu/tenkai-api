@@ -1,0 +1,9 @@
+providers:
+  custom:
+    enabled: true
+    label: "Email & Password"
+  google:
+    enabled: true
+    label: "Continue with Google"
+    redirect_endpoint: "/auth/google/redirect"
+frontend_callback_url: "https://kampai.dev/auth/callback"
