@@ -74,11 +74,17 @@ func (s *Server) registerRoutes() {
 
 	authGroup := s.router.Group("/auth")
 	{
+		authGroup.GET("/providers", auth.GetProviders(s.authCfg))
 		authGroup.POST("/signup", auth.SignUp(s.db, s.agentCfg, s.appCfg))
 		authGroup.POST("/login", auth.Login(s.db, s.appCfg))
 		authGroup.POST("/logout", auth.Logout)
 		authGroup.POST("/refresh", auth.RefreshAccessToken(s.db, s.appCfg))
 		authGroup.POST("/change-password", auth.AuthenticateUser(s.db), auth.ChangePassword(s.db))
+
+		if s.authCfg.Providers.Google.Enabled {
+			authGroup.GET("/google/redirect", auth.GoogleRedirect(s.authCfg, s.appCfg))
+			authGroup.GET("/google/callback", auth.GoogleCallback(s.db, s.appCfg, s.authCfg))
+		}
 	}
 
 	agentGroup := s.router.Group("/agents")

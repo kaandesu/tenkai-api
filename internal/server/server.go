@@ -18,6 +18,7 @@ type Server struct {
 	port     string
 	agentCfg *config.AgentsConfig
 	appCfg   *config.AppConfig
+	authCfg  *config.AuthConfig
 }
 
 func (s *Server) SetupAgentConfig() {
@@ -39,12 +40,18 @@ func NewServer() *Server {
 		log.Fatal("failed to load app config: ", err)
 	}
 
+	authCfg, err := config.LoadAuthConfig()
+	if err != nil {
+		log.Fatal("failed to load auth config: ", err)
+	}
+
 	s := &Server{
 		db: db,
 		// bucket: bucket,
-		router: router,
-		port:   os.Getenv("PORT"),
-		appCfg: appCfg,
+		router:  router,
+		port:    os.Getenv("PORT"),
+		appCfg:  appCfg,
+		authCfg: authCfg,
 	}
 
 	s.SetupAgentConfig()
