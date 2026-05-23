@@ -79,36 +79,44 @@ type googleUserInfo struct {
 	Name          string `json:"name"`
 }
 
+func frontendCallbackURL(authCfg *config.AuthConfig) string {
+	if os.Getenv("APP_ENV") == "development" {
+		return "http://localhost:3000/auth/callback"
+	}
+	return authCfg.FrontendCallbackURL
+}
+
 func GoogleCallback(db *database.Service, appCfg *config.AppConfig, authCfg *config.AuthConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		callbackURL := frontendCallbackURL(authCfg)
 		state := c.Query("state")
 		if !validateState(state) {
-			c.Redirect(http.StatusTemporaryRedirect, authCfg.FrontendCallbackURL+"?error=invalid_state")
+			c.Redirect(http.StatusTemporaryRedirect, callbackURL+"?error=invalid_state")
 			return
 		}
 
 		code := c.Query("code")
 		if code == "" {
-			c.Redirect(http.StatusTemporaryRedirect, authCfg.FrontendCallbackURL+"?error=missing_code")
+			c.Redirect(http.StatusTemporaryRedirect, callbackURL+"?error=missing_code")
 			return
 		}
 
 		cfg := googleOAuthConfig()
 		token, err := cfg.Exchange(context.Background(), code)
 		if err != nil {
-			c.Redirect(http.StatusTemporaryRedirect, authCfg.FrontendCallbackURL+"?error=token_exchange_failed")
+			c.Redirect(http.StatusTemporaryRedirect, callbackURL+"?error=token_exchange_failed")
 			return
 		}
 
 		userInfo, err := fetchGoogleUserInfo(token.AccessToken)
 		if err != nil || !userInfo.VerifiedEmail {
-			c.Redirect(http.StatusTemporaryRedirect, authCfg.FrontendCallbackURL+"?error=unverified_email")
+			c.Redirect(http.StatusTemporaryRedirect, callbackURL+"?error=unverified_email")
 			return
 		}
 
 		user, err := findOrCreateGoogleUser(db, appCfg, userInfo.Email)
 		if err != nil {
-			c.Redirect(http.StatusTemporaryRedirect, authCfg.FrontendCallbackURL+"?error=user_error")
+			c.Redirect(http.StatusTemporaryRedirect, callbackURL+"?error=user_error")
 			return
 		}
 
@@ -117,17 +125,17 @@ func GoogleCallback(db *database.Service, appCfg *config.AppConfig, authCfg *con
 
 		accessToken, err := GenerateAccessTokenString(*user, accessExpiry)
 		if err != nil {
-			c.Redirect(http.StatusTemporaryRedirect, authCfg.FrontendCallbackURL+"?error=token_failed")
+			c.Redirect(http.StatusTemporaryRedirect, callbackURL+"?error=token_failed")
 			return
 		}
 		refreshToken, err := GenerateRefreshTokenString(*user, refreshExpiry)
 		if err != nil {
-			c.Redirect(http.StatusTemporaryRedirect, authCfg.FrontendCallbackURL+"?error=token_failed")
+			c.Redirect(http.StatusTemporaryRedirect, callbackURL+"?error=token_failed")
 			return
 		}
 
 		dest := fmt.Sprintf("%s?access_token=%s&refresh_token=%s&role=%s&expires_in=%d",
-			authCfg.FrontendCallbackURL,
+			callbackURL,
 			accessToken,
 			refreshToken,
 			user.Role,
