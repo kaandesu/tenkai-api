@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"founders-toolkit-api/internal/database"
+	"founders-toolkit-api/internal/email"
 	"founders-toolkit-api/models"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -26,11 +28,12 @@ type Deployer struct {
 	db      *database.Service
 	cfg     *Config
 	coolify *CoolifyClient
+	mailer  *email.Client
 }
 
-func New(db *database.Service, cfg *Config) *Deployer {
+func New(db *database.Service, cfg *Config, mailer *email.Client) *Deployer {
 	coolify := NewCoolifyClient(cfg.CoolifyURL, cfg.CoolifyToken, cfg.CoolifyProjectUUID, cfg.CoolifyEnvironmentUUID, cfg.CoolifyServerUUID, cfg.CoolifyPrivateKeyUUID)
-	return &Deployer{db: db, cfg: cfg, coolify: coolify}
+	return &Deployer{db: db, cfg: cfg, coolify: coolify, mailer: mailer}
 }
 
 func (d *Deployer) Start(ctx context.Context) {
@@ -213,7 +216,35 @@ func (d *Deployer) runDeploy(ctx context.Context, task *models.DeployTask) error
 	}
 
 	_ = d.db.UpdateCompanyDeploymentStatus(task.CompanySlug, "running")
-	return d.db.MarkDeployTaskCompleted(task.ID)
+	if err := d.db.MarkDeployTaskCompleted(task.ID); err != nil {
+		return err
+	}
+
+	go d.sendDeployNotification(task, deployment.FQDN)
+	return nil
+}
+
+func (d *Deployer) sendDeployNotification(task *models.DeployTask, fqdn string) {
+	if d.mailer == nil {
+		return
+	}
+	company, err := d.db.FindCompanyBySlug(task.CompanySlug)
+	if err != nil {
+		log.Printf("[email] could not find company %s: %v", task.CompanySlug, err)
+		return
+	}
+	user, err := d.db.FindUserById(strconv.FormatInt(company.UserID, 10))
+	if err != nil {
+		log.Printf("[email] could not find user %d: %v", company.UserID, err)
+		return
+	}
+	if err := d.mailer.SendMVPDeployed(context.Background(), user.Email, email.MVPDeployedData{
+		CompanyName: company.Name,
+		DeployedURL: fqdn,
+		Credits:     user.Credits,
+	}); err != nil {
+		log.Printf("[email] SendMVPDeployed failed for %s: %v", task.CompanySlug, err)
+	}
 }
 
 func (d *Deployer) fetchEnvFile(slug string) (string, error) {

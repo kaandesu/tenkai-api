@@ -5,6 +5,7 @@ import (
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/deployer"
+	"founders-toolkit-api/internal/email"
 	"log"
 	"os"
 
@@ -38,7 +39,12 @@ func main() {
 		log.Fatal("GITEA_TOKEN env var is required")
 	}
 
+	mailer, err := email.New()
+	if err != nil {
+		log.Fatalf("failed to init email client: %v", err)
+	}
+
 	db := database.New()
-	d := deployer.New(db, cfg)
+	d := deployer.New(db, cfg, mailer)
 	d.Start(context.Background())
 }
