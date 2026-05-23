@@ -3,7 +3,7 @@ providers:
     enabled: true
     label: "Email & Password"
   google:
-    enabled: true
+    enabled: false
     label: "Continue with Google"
     redirect_endpoint: "/auth/google/redirect"
 frontend_callback_url: "https://kampai.dev/auth/callback"
