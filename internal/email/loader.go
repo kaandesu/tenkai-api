@@ -4,14 +4,12 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed templates/*.html
+//go:embed templates/*.html emails.yaml
 var templateFS embed.FS
 
 type templateConfig struct {
@@ -30,8 +28,7 @@ type emailsConfig struct {
 //   - a map of template name → parsed *template.Template (subject + body in one set)
 //   - a map of template name → the html base filename (body template name inside the set)
 func loadConfig() (*emailsConfig, map[string]*template.Template, map[string]string, error) {
-	configPath := filepath.Join("config", "emails.yaml")
-	data, err := os.ReadFile(configPath)
+	data, err := templateFS.ReadFile("emails.yaml")
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("read emails.yaml: %w", err)
 	}
