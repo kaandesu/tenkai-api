@@ -63,9 +63,11 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 			}
 		}
 
+		hashed := string(hashedPassword)
 		user := &models.User{
 			Email:         body.Email,
-			Password:      string(hashedPassword),
+			Password:      &hashed,
+			AuthProvider:  ProviderCustom,
 			Credits:       startingCredits,
 			RunBackground: true,
 		}
@@ -247,7 +249,12 @@ func Login(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
 			return
 		}
 
-		err = bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(body.Password))
+		if user.AuthProvider != ProviderCustom && user.AuthProvider != "" {
+			response.Respond(c, http.StatusBadRequest, "This account uses "+user.AuthProvider+" login. Please sign in with that provider.", nil)
+			return
+		}
+
+		err = bcrypt.CompareHashAndPassword([]byte(*user.Password), []byte(body.Password))
 		if err != nil {
 			response.Respond(c, http.StatusUnauthorized, ErrInvalidPassword, nil)
 			return
@@ -346,7 +353,12 @@ func ChangePassword(db *database.Service) gin.HandlerFunc {
 			return
 		}
 
-		err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(body.CurrentPassword))
+		if user.AuthProvider != ProviderCustom && user.AuthProvider != "" {
+			response.Respond(c, http.StatusBadRequest, "Federated accounts cannot change their password here.", nil)
+			return
+		}
+
+		err := bcrypt.CompareHashAndPassword([]byte(*user.Password), []byte(body.CurrentPassword))
 		if err != nil {
 			response.Respond(c, http.StatusBadRequest, ErrIncorrectCurrentPassword, nil)
 			return
