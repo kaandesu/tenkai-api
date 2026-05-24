@@ -27,6 +27,143 @@ const (
 	ErrTokenFailure    = "Failed to create token"
 )
 
+type onboardPayload struct {
+	Name           string
+	About          string
+	CompanyName    string
+	CompanyIdea    string
+	Involvement    int
+	BrandVibe      string
+	SelectedColors []string
+	HearAbout      string
+}
+
+func launchCompanySetup(db *database.Service, appCfg *config.AppConfig, agentCfg *config.AgentsConfig, userID int64, ob onboardPayload) {
+	baseSlug := companies.GenerateSlug(ob.CompanyName)
+	company := &models.Company{
+		UserID: userID,
+		Name:   ob.CompanyName,
+	}
+	var createErr error
+	for i := 0; i <= 10; i++ {
+		if i == 0 {
+			company.Slug = baseSlug
+		} else {
+			company.Slug = fmt.Sprintf("%s-%d", baseSlug, i+1)
+		}
+		createErr = db.CreateCompany(company)
+		if createErr == nil {
+			break
+		}
+	}
+	if createErr != nil {
+		log.Printf("[onboard] failed to create company: %v", createErr)
+		return
+	}
+
+	if err := db.SeedCompanyAgents(company.ID, userID, agentCfg); err != nil {
+		log.Printf("[onboard] failed to seed agents for company %d: %v", company.ID, err)
+	}
+
+	polishedIdea, err := companies.PolishIdea(ob.CompanyIdea)
+	if err != nil {
+		log.Printf("[onboard] failed to polish idea, using raw: %v", err)
+		polishedIdea = ob.CompanyIdea
+	}
+
+	type docsResult struct {
+		branding, design, preference string
+		err                          error
+	}
+	docsCh := make(chan docsResult, 1)
+	repoDone := make(chan struct{}, 1)
+
+	go func() {
+		b, d, p, err := companies.GenerateCompanyDocs(companies.DocInput{
+			UserName:       ob.Name,
+			About:          ob.About,
+			CompanyName:    ob.CompanyName,
+			CompanyIdea:    polishedIdea,
+			Involvement:    ob.Involvement,
+			BrandVibe:      ob.BrandVibe,
+			SelectedColors: ob.SelectedColors,
+		})
+		docsCh <- docsResult{b, d, p, err}
+	}()
+
+	go func() {
+		defer close(repoDone)
+		gc := gitea.NewClient(appCfg.Gitea.URL, os.Getenv("GITEA_TOKEN"), appCfg.Gitea.Org)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		if _, _, err := gc.ForkTemplate(ctx, company.Slug, appCfg.Gitea.TemplateOwner, appCfg.Gitea.TemplateRepo); err != nil {
+			log.Printf("[onboard] failed to create Gitea repo for %s: %v", company.Slug, err)
+			return
+		}
+		_ = gc.EnsureLabels(ctx, company.Slug)
+		_ = gc.WriteFile(ctx, company.Slug, "idea.md",
+			fmt.Sprintf("# %s\n\n%s\n", ob.CompanyName, polishedIdea), "Initial idea")
+	}()
+
+	dr := <-docsCh
+	<-repoDone
+
+	if dr.err != nil {
+		log.Printf("[onboard] failed to generate company docs: %v", dr.err)
+		return
+	}
+
+	doc := &models.CompanyDoc{
+		UserID:         userID,
+		CompanyID:      company.ID,
+		UserName:       ob.Name,
+		About:          ob.About,
+		CompanyName:    ob.CompanyName,
+		CompanyIdea:    polishedIdea,
+		Involvement:    ob.Involvement,
+		BrandVibe:      ob.BrandVibe,
+		SelectedColors: models.StringArray(ob.SelectedColors),
+		BrandingDoc:    dr.branding,
+		DesignDoc:      dr.design,
+		PreferenceDoc:  dr.preference,
+	}
+	if err := db.CreateCompanyDoc(doc); err != nil {
+		log.Printf("[onboard] failed to save company doc: %v", err)
+	}
+}
+
+func Onboard(db *database.Service, appCfg *config.AppConfig, agentCfg *config.AgentsConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+		var body struct {
+			Name           string   `json:"name"`
+			About          string   `json:"about"`
+			CompanyName    string   `json:"companyName" binding:"required"`
+			CompanyIdea    string   `json:"companyIdea"`
+			Involvement    int      `json:"involvement"`
+			BrandVibe      string   `json:"brandVibe"`
+			SelectedColors []string `json:"selectedColors"`
+			HearAbout      string   `json:"hearAbout"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
+		ob := onboardPayload{
+			Name:           body.Name,
+			About:          body.About,
+			CompanyName:    body.CompanyName,
+			CompanyIdea:    body.CompanyIdea,
+			Involvement:    body.Involvement,
+			BrandVibe:      body.BrandVibe,
+			SelectedColors: body.SelectedColors,
+			HearAbout:      body.HearAbout,
+		}
+		go launchCompanySetup(db, appCfg, agentCfg, user.ID, ob)
+		response.Respond(c, http.StatusAccepted, "Company setup started", nil)
+	}
+}
+
 func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var body struct {
@@ -107,20 +244,12 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 			"refresh_token": refreshToken,
 			"expires_in":    appCfg.Auth.AccessTokenExpiryMinutes * 60,
 			"role":          user.Role,
+			"email":         user.Email,
 		}
 
 		response.Respond(c, http.StatusCreated, "User created successfully", data)
 
 		if body.Onboard != nil {
-			type onboardPayload struct {
-				Name           string
-				About          string
-				CompanyName    string
-				CompanyIdea    string
-				Involvement    int
-				BrandVibe      string
-				SelectedColors []string
-			}
 			ob := onboardPayload{
 				Name:           body.Onboard.Name,
 				About:          body.Onboard.About,
@@ -129,100 +258,9 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 				Involvement:    body.Onboard.Involvement,
 				BrandVibe:      body.Onboard.BrandVibe,
 				SelectedColors: body.Onboard.SelectedColors,
+				HearAbout:      body.Onboard.HearAbout,
 			}
-			go func(ob onboardPayload, userID int64) {
-				baseSlug := companies.GenerateSlug(ob.CompanyName)
-				company := &models.Company{
-					UserID: userID,
-					Name:   ob.CompanyName,
-				}
-				var createErr error
-				for i := 0; i <= 10; i++ {
-					if i == 0 {
-						company.Slug = baseSlug
-					} else {
-						company.Slug = fmt.Sprintf("%s-%d", baseSlug, i+1)
-					}
-					createErr = db.CreateCompany(company)
-					if createErr == nil {
-						break
-					}
-				}
-				if createErr != nil {
-					log.Printf("[signup] failed to create company during onboarding: %v", createErr)
-					return
-				}
-
-				if err := db.SeedCompanyAgents(company.ID, userID, agentCfg); err != nil {
-					log.Printf("[signup] failed to seed agents for company %d: %v", company.ID, err)
-				}
-
-				polishedIdea, err := companies.PolishIdea(ob.CompanyIdea)
-				if err != nil {
-					log.Printf("[signup] failed to polish idea, using raw: %v", err)
-					polishedIdea = ob.CompanyIdea
-				}
-
-				type docsResult struct {
-					branding, design, preference string
-					err                          error
-				}
-				docsCh := make(chan docsResult, 1)
-				repoDone := make(chan struct{}, 1)
-
-				go func() {
-					b, d, p, err := companies.GenerateCompanyDocs(companies.DocInput{
-						UserName:       ob.Name,
-						About:          ob.About,
-						CompanyName:    ob.CompanyName,
-						CompanyIdea:    polishedIdea,
-						Involvement:    ob.Involvement,
-						BrandVibe:      ob.BrandVibe,
-						SelectedColors: ob.SelectedColors,
-					})
-					docsCh <- docsResult{b, d, p, err}
-				}()
-
-				go func() {
-					defer close(repoDone)
-					gc := gitea.NewClient(appCfg.Gitea.URL, os.Getenv("GITEA_TOKEN"), appCfg.Gitea.Org)
-					ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-					defer cancel()
-					if _, _, err := gc.ForkTemplate(ctx, company.Slug, appCfg.Gitea.TemplateOwner, appCfg.Gitea.TemplateRepo); err != nil {
-						log.Printf("[signup] failed to create Gitea repo for %s: %v", company.Slug, err)
-						return
-					}
-					_ = gc.EnsureLabels(ctx, company.Slug)
-					_ = gc.WriteFile(ctx, company.Slug, "idea.md",
-						fmt.Sprintf("# %s\n\n%s\n", ob.CompanyName, polishedIdea), "Initial idea")
-				}()
-
-				dr := <-docsCh
-				<-repoDone
-
-				if dr.err != nil {
-					log.Printf("[signup] failed to generate company docs: %v", dr.err)
-					return
-				}
-
-				doc := &models.CompanyDoc{
-					UserID:         userID,
-					CompanyID:      company.ID,
-					UserName:       ob.Name,
-					About:          ob.About,
-					CompanyName:    ob.CompanyName,
-					CompanyIdea:    polishedIdea,
-					Involvement:    ob.Involvement,
-					BrandVibe:      ob.BrandVibe,
-					SelectedColors: models.StringArray(ob.SelectedColors),
-					BrandingDoc:    dr.branding,
-					DesignDoc:      dr.design,
-					PreferenceDoc:  dr.preference,
-				}
-				if err := db.CreateCompanyDoc(doc); err != nil {
-					log.Printf("[signup] failed to save company doc: %v", err)
-				}
-			}(ob, user.ID)
+			go launchCompanySetup(db, appCfg, agentCfg, user.ID, ob)
 		}
 	}
 }

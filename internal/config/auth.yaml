@@ -6,4 +6,4 @@ providers:
     enabled: false
     label: "Continue with Google"
     redirect_endpoint: "/auth/google/redirect"
-frontend_callback_url: "https://kampai.dev/auth/callback"
+frontend_callback_url: "http://kampai.dev/auth/google/callback"
