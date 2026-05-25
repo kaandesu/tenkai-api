@@ -26,6 +26,11 @@ import (
 	"golang.org/x/oauth2/google"
 )
 
+// googleEnabled checks at request time whether Google auth is enabled (DB override > YAML default).
+func googleEnabled(db *database.Service, authCfg *config.AuthConfig) bool {
+	return ProviderEnabled(db, ProviderGoogle, authCfg.Providers.Google.Enabled)
+}
+
 const (
 	ModeLogin  = "login"
 	ModeSignup = "signup"
@@ -80,8 +85,12 @@ func validateState(state string) (string, bool) {
 }
 
 // GoogleRedirect accepts ?mode=login (default) or ?mode=signup
-func GoogleRedirect(authCfg *config.AuthConfig, appCfg *config.AppConfig) gin.HandlerFunc {
+func GoogleRedirect(db *database.Service, authCfg *config.AuthConfig, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if !googleEnabled(db, authCfg) {
+			response.Respond(c, http.StatusNotFound, "Google auth is not enabled", nil)
+			return
+		}
 		mode := c.DefaultQuery("mode", ModeLogin)
 		if mode != ModeLogin && mode != ModeSignup {
 			response.Respond(c, http.StatusBadRequest, "mode must be 'login' or 'signup'", nil)

@@ -74,17 +74,14 @@ func (s *Server) registerRoutes() {
 
 	authGroup := s.router.Group("/auth")
 	{
-		authGroup.GET("/providers", auth.GetProviders(s.authCfg))
+		authGroup.GET("/providers", auth.GetProviders(s.db, s.authCfg))
 		authGroup.POST("/signup", auth.SignUp(s.db, s.agentCfg, s.appCfg))
 		authGroup.POST("/login", auth.Login(s.db, s.appCfg))
 		authGroup.POST("/logout", auth.Logout)
 		authGroup.POST("/refresh", auth.RefreshAccessToken(s.db, s.appCfg))
 		authGroup.POST("/change-password", auth.AuthenticateUser(s.db), auth.ChangePassword(s.db))
-
-		if s.authCfg.Providers.Google.Enabled {
-			authGroup.GET("/google/redirect", auth.GoogleRedirect(s.authCfg, s.appCfg))
-			authGroup.GET("/google/callback", auth.GoogleCallback(s.db, s.appCfg, s.authCfg))
-		}
+		authGroup.GET("/google/redirect", auth.GoogleRedirect(s.db, s.authCfg, s.appCfg))
+		authGroup.GET("/google/callback", auth.GoogleCallback(s.db, s.appCfg, s.authCfg))
 	}
 
 	agentGroup := s.router.Group("/agents")
@@ -212,5 +209,7 @@ func (s *Server) registerRoutes() {
 		adminGroup.GET("/analytics", admin.GetAnalytics(s.db))
 		adminGroup.GET("/next-features", admin.ListNextFeatures(s.db))
 		adminGroup.POST("/test-deploy", admin.TestDeploy(s.appCfg))
+		adminGroup.GET("/auth-providers", admin.GetAuthProviders(s.db, s.authCfg))
+		adminGroup.PATCH("/auth-providers/:provider", admin.UpdateAuthProvider(s.db, s.authCfg))
 	}
 }

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"founders-toolkit-api/internal/auth"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/response"
@@ -372,6 +373,68 @@ func ListNextFeatures(db *database.Service) gin.HandlerFunc {
 			"page":      page,
 			"page_size": pageSize,
 		})
+	}
+}
+
+type authProviderStatus struct {
+	Provider string `json:"provider"`
+	Label    string `json:"label"`
+	Enabled  bool   `json:"enabled"`
+}
+
+func GetAuthProviders(db *database.Service, authCfg *config.AuthConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		providers := []authProviderStatus{
+			{
+				Provider: auth.ProviderCustom,
+				Label:    authCfg.Providers.Custom.Label,
+				Enabled:  auth.ProviderEnabled(db, auth.ProviderCustom, authCfg.Providers.Custom.Enabled),
+			},
+			{
+				Provider: auth.ProviderGoogle,
+				Label:    authCfg.Providers.Google.Label,
+				Enabled:  auth.ProviderEnabled(db, auth.ProviderGoogle, authCfg.Providers.Google.Enabled),
+			},
+		}
+		response.Respond(c, http.StatusOK, "Auth providers fetched successfully", providers)
+	}
+}
+
+func UpdateAuthProvider(db *database.Service, authCfg *config.AuthConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		provider := c.Param("provider")
+		if provider != auth.ProviderCustom && provider != auth.ProviderGoogle {
+			response.Respond(c, http.StatusBadRequest, "provider must be 'custom' or 'google'", nil)
+			return
+		}
+		var body struct {
+			Enabled *bool `json:"enabled" binding:"required"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.Respond(c, http.StatusBadRequest, "enabled is required", nil)
+			return
+		}
+		val := "false"
+		if *body.Enabled {
+			val = "true"
+		}
+		if err := db.SetConfig("auth_provider_"+provider+"_enabled", val); err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to update provider", nil)
+			return
+		}
+		providers := []authProviderStatus{
+			{
+				Provider: auth.ProviderCustom,
+				Label:    authCfg.Providers.Custom.Label,
+				Enabled:  auth.ProviderEnabled(db, auth.ProviderCustom, authCfg.Providers.Custom.Enabled),
+			},
+			{
+				Provider: auth.ProviderGoogle,
+				Label:    authCfg.Providers.Google.Label,
+				Enabled:  auth.ProviderEnabled(db, auth.ProviderGoogle, authCfg.Providers.Google.Enabled),
+			},
+		}
+		response.Respond(c, http.StatusOK, "Auth provider updated successfully", providers)
 	}
 }
 

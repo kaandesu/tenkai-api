@@ -2,6 +2,7 @@ package auth
 
 import (
 	"founders-toolkit-api/internal/config"
+	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/response"
 	"net/http"
 
@@ -19,18 +20,27 @@ type providerInfo struct {
 	RedirectEndpoint string `json:"redirect_endpoint,omitempty"`
 }
 
-func GetProviders(authCfg *config.AuthConfig) gin.HandlerFunc {
+// ProviderEnabled checks the DB config for an enabled override, falling back to the YAML default.
+func ProviderEnabled(db *database.Service, provider string, yamlDefault bool) bool {
+	val, err := db.GetConfig("auth_provider_" + provider + "_enabled")
+	if err != nil {
+		return yamlDefault
+	}
+	return val == "true"
+}
+
+func GetProviders(db *database.Service, authCfg *config.AuthConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		providers := []providerInfo{}
 
-		if authCfg.Providers.Custom.Enabled {
+		if ProviderEnabled(db, ProviderCustom, authCfg.Providers.Custom.Enabled) {
 			providers = append(providers, providerInfo{
 				Type:  ProviderCustom,
 				Label: authCfg.Providers.Custom.Label,
 			})
 		}
 
-		if authCfg.Providers.Google.Enabled {
+		if ProviderEnabled(db, ProviderGoogle, authCfg.Providers.Google.Enabled) {
 			providers = append(providers, providerInfo{
 				Type:             ProviderGoogle,
 				Label:            authCfg.Providers.Google.Label,
