@@ -72,6 +72,14 @@ func GenerateCompanyDocs(input DocInput) (branding, design, preference string, e
 	return br.val, dr.val, pr.val, nil
 }
 
+const KampaiGeneratedName = "KAMPAI_GENERATED"
+
+func GenerateCompanyName(idea string) (string, error) {
+	client := openai.NewClient(option.WithAPIKey(os.Getenv("OPENAI_API_KEY")))
+	prompt := "You are a creative naming expert. Generate a single short, catchy, memorable company name for the following product idea. Output only the company name, nothing else.\n\nIdea: " + idea
+	return callOpenAI(client, prompt)
+}
+
 func PolishIdea(rawIdea string) (string, error) {
 	client := openai.NewClient(option.WithAPIKey(os.Getenv("OPENAI_API_KEY")))
 	prompt := fmt.Sprintf(

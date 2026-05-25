@@ -10,6 +10,7 @@ import (
 	"founders-toolkit-api/internal/response"
 	"founders-toolkit-api/models"
 	"log"
+	"math/rand"
 	"net/http"
 	"os"
 	"strconv"
@@ -39,6 +40,16 @@ type onboardPayload struct {
 }
 
 func launchCompanySetup(db *database.Service, appCfg *config.AppConfig, agentCfg *config.AgentsConfig, userID int64, ob onboardPayload) {
+	if ob.CompanyName == companies.KampaiGeneratedName {
+		generated, err := companies.GenerateCompanyName(ob.CompanyIdea)
+		if err != nil {
+			log.Printf("[onboard] failed to generate company name, using fallback: %v", err)
+			ob.CompanyName = fmt.Sprintf("Pai%d", rand.Intn(1000))
+		} else {
+			ob.CompanyName = generated
+		}
+	}
+
 	baseSlug := companies.GenerateSlug(ob.CompanyName)
 	company := &models.Company{
 		UserID: userID,
