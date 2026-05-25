@@ -104,6 +104,8 @@ gc := giteaClient(appCfg)
 		}
 		log.Printf("[build] ForkTemplate success: repoURL=%s created=%v", repoURL, repoCreated)
 
+		gc.PingRepo(ctx, slug)
+
 		if err := gc.EnsureLabels(ctx, slug); err != nil {
 			log.Printf("[build] EnsureLabels warning for slug=%s: %v", slug, err)
 		}

@@ -198,6 +198,21 @@ func (c *Client) WriteFile(ctx context.Context, slug, filePath, content, commitM
 	return fmt.Errorf("create file: status %d body=%s", status, string(respData))
 }
 
+// PingRepo fires a single GET to the repo page to wake Gitea up before API operations.
+func (c *Client) PingRepo(ctx context.Context, slug string) {
+	url := fmt.Sprintf("%s/%s/%s", c.baseURL, c.org, slug)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "token "+c.token)
+	resp, err := c.http.Do(req)
+	if err == nil {
+		resp.Body.Close()
+	}
+	log.Printf("[gitea] pinged repo %s/%s", c.org, slug)
+}
+
 // WaitForBranch polls until the branch exists in the repo or the timeout expires.
 func (c *Client) WaitForBranch(ctx context.Context, slug, branch string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
