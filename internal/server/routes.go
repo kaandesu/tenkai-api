@@ -211,5 +211,6 @@ func (s *Server) registerRoutes() {
 		adminGroup.POST("/test-deploy", admin.TestDeploy(s.appCfg))
 		adminGroup.GET("/auth-providers", admin.GetAuthProviders(s.db, s.authCfg))
 		adminGroup.PATCH("/auth-providers/:provider", admin.UpdateAuthProvider(s.db, s.authCfg))
+		adminGroup.POST("/users/background", admin.UserBackground())
 	}
 }
