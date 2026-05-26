@@ -83,14 +83,15 @@ func launchCompanySetup(db *database.Service, appCfg *config.AppConfig, agentCfg
 	}
 
 	type docsResult struct {
-		branding, design, preference string
-		err                          error
+		preference string
+		ideaJSON   models.JSONB
+		err        error
 	}
 	docsCh := make(chan docsResult, 1)
 	repoDone := make(chan struct{}, 1)
 
 	go func() {
-		b, d, p, err := companies.GenerateCompanyDocs(companies.DocInput{
+		p, idea, err := companies.GenerateCompanyDocs(companies.DocInput{
 			UserName:       ob.Name,
 			About:          ob.About,
 			CompanyName:    ob.CompanyName,
@@ -99,7 +100,7 @@ func launchCompanySetup(db *database.Service, appCfg *config.AppConfig, agentCfg
 			BrandVibe:      ob.BrandVibe,
 			SelectedColors: ob.SelectedColors,
 		})
-		docsCh <- docsResult{b, d, p, err}
+		docsCh <- docsResult{p, idea, err}
 	}()
 
 	go func() {
@@ -134,9 +135,8 @@ func launchCompanySetup(db *database.Service, appCfg *config.AppConfig, agentCfg
 		Involvement:    ob.Involvement,
 		BrandVibe:      ob.BrandVibe,
 		SelectedColors: models.StringArray(ob.SelectedColors),
-		BrandingDoc:    dr.branding,
-		DesignDoc:      dr.design,
 		PreferenceDoc:  dr.preference,
+		IdeaJSON:       dr.ideaJSON,
 	}
 	if err := db.CreateCompanyDoc(doc); err != nil {
 		log.Printf("[onboard] failed to save company doc: %v", err)
