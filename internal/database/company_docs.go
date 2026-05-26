@@ -28,3 +28,16 @@ func (s *Service) UpdateCompanyDocField(companyID string, userID int64, field st
 	}
 	return nil
 }
+
+func (s *Service) UpdateCompanyDocIdeaJSON(companyID string, userID int64, idea models.JSONB) error {
+	result := s.DB.Model(&models.CompanyDoc{}).
+		Where("company_id = ? AND user_id = ?", companyID, userID).
+		Update("idea_json", idea)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}

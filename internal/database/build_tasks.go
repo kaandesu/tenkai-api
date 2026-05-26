@@ -30,6 +30,14 @@ func (s *Service) GetLastCompletedBuildTask(companySlug string) (models.BuildTas
 	return task, err
 }
 
+func (s *Service) HasAnyBuildTask(companySlug string) (bool, error) {
+	var count int64
+	err := s.DB.Model(&models.BuildTask{}).
+		Where("company_slug = ?", companySlug).
+		Count(&count).Error
+	return count > 0, err
+}
+
 func (s *Service) HasActiveBuildTask(companySlug string) (bool, error) {
 	var count int64
 	err := s.DB.Model(&models.BuildTask{}).
