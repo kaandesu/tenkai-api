@@ -23,6 +23,14 @@ pages:
     route: /landing-pages
     description: Landing page and social media content manager. Three sections — Generating (in-progress pages), Published (live pages), and Versions (all completed pages). Includes browser previews, LinkedIn post grid, publish dialog, and iteration support.
 
+  - id: idea
+    route: /company?tab=idea
+    description: The company's core idea — problem, solution, competitive edge, ideal customer profiles, and market entry. The founder can revise the idea here through the CEO chat, but only before building has started.
+
+  - id: branding
+    route: /company?tab=branding
+    description: The company's branding document and brand identity.
+
   - id: marketplace
     route: /marketplace
     description: Hire your agent. Browse and recruit specialized AI agents across every department.
