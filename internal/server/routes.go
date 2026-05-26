@@ -116,6 +116,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.GET("/:id/docs", companies.GetCompanyDocs(s.db))
 		companyGroup.GET("/:id/docs/idea-json", companies.GetIdeaJSON(s.db))
 		companyGroup.PATCH("/:id/docs/branding", companies.UpdateBrandingDoc(s.db))
+		companyGroup.POST("/:id/docs/branding/apply", companies.ApplyBrandingDoc(s.db))
 		companyGroup.PATCH("/:id/docs/design", companies.UpdateDesignDoc(s.db))
 		companyGroup.PATCH("/:id/docs/preference", companies.UpdatePreferenceDoc(s.db))
 		companyGroup.GET("/:id/waiting-list", waitinglist.List(s.db))
