@@ -134,6 +134,39 @@ func UpdateBrandingDoc(db *database.Service) gin.HandlerFunc {
 	}
 }
 
+func ApplyBrandingDoc(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		_u, _ := c.Get("user")
+		user := _u.(models.User)
+
+		companyID := c.Param("id")
+
+		if _, err := db.GetCompanyByID(companyID, user.ID); err != nil {
+			response.Respond(c, http.StatusNotFound, "Company not found", nil)
+			return
+		}
+
+		var body BrandingInput
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
+
+		md := RenderBrandingMarkdown(body)
+
+		if err := db.UpdateCompanyDocField(companyID, user.ID, "branding_doc", md); err != nil {
+			if err == gorm.ErrRecordNotFound {
+				response.Respond(c, http.StatusNotFound, "Company docs not found", nil)
+				return
+			}
+			response.Respond(c, http.StatusInternalServerError, "Failed to apply branding", nil)
+			return
+		}
+
+		response.Respond(c, http.StatusOK, "Branding applied successfully", gin.H{"branding_doc": md})
+	}
+}
+
 func UpdateDesignDoc(db *database.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		_u, _ := c.Get("user")
