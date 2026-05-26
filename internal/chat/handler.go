@@ -162,6 +162,16 @@ func HandleWebSocket(db *database.Service, agentCfg *config.AgentsConfig, appCfg
 				}
 			})
 
+			// Inject idea-update callback so update_idea_json can stream an
+			// <idea_update> tag. Frontend detects it, hides it, and live-updates
+			// the Idea page with the new idea_json.
+			ctx = context.WithValue(ctx, ideaUpdateFnKey{}, func(idea string) {
+				tag := fmt.Sprintf(`<idea_update>%s</idea_update>`, idea)
+				if err := writeJSON(ServerMessage{Type: MsgTypeStreamDelta, Content: tag}); err != nil {
+					log.Printf("[chat] idea_update write error: %v", err)
+				}
+			})
+
 			// Run agent with streaming
 			assistantContent, err := runAgentStreamed(ctx, db, user.ID, company.ID, company.Name, agentCfg, appCfg, writeJSON)
 			if err != nil {
