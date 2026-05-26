@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/crypto"
 	"founders-toolkit-api/internal/database"
@@ -35,8 +36,35 @@ func giteaClient(appCfg *config.AppConfig) *gitea.Client {
 	)
 }
 
-func GenerateIDEA(ctx context.Context, doc models.CompanyDoc) string {
+// GenerateIDEA builds the IDEA.md content for a build. It ensures the company
+// has a structured idea_json (generating from the raw idea and persisting it
+// when missing), then renders a structured brief from it. On any failure it
+// falls back to the raw company_idea so IDEA.md is never empty.
+func GenerateIDEA(ctx context.Context, db *database.Service, companyID string, userID int64, doc models.CompanyDoc) string {
 	log.Printf("[build] GenerateIDEA company=%q idea=%q", doc.CompanyName, doc.CompanyIdea)
+
+	if len(doc.IdeaJSON) == 0 || string(doc.IdeaJSON) == "null" {
+		if strings.TrimSpace(doc.CompanyIdea) != "" {
+			if generated, err := companies.GenerateIdeaJSONFromIdea(doc.CompanyIdea); err != nil {
+				log.Printf("[build] idea_json generation failed for company=%s: %v", companyID, err)
+			} else {
+				if saveErr := db.UpdateCompanyDocIdeaJSON(companyID, userID, generated); saveErr != nil {
+					log.Printf("[build] persist idea_json failed for company=%s: %v", companyID, saveErr)
+				}
+				doc.IdeaJSON = generated
+			}
+		}
+	}
+
+	if len(doc.IdeaJSON) > 0 && string(doc.IdeaJSON) != "null" {
+		var idea companies.IdeaJSON
+		if err := json.Unmarshal(doc.IdeaJSON, &idea); err != nil {
+			log.Printf("[build] idea_json unmarshal failed for company=%s: %v", companyID, err)
+		} else if md := renderIdeaMarkdown(idea, doc.CompanyName); md != "" {
+			return md
+		}
+	}
+
 	return doc.CompanyIdea
 }
 
@@ -85,8 +113,9 @@ func TriggerBuild(db *database.Service, appCfg *config.AppConfig, agentCfg *conf
 		}
 
 		// Fetch idea content early so we can (a) check for idea-change and (b) reuse below.
-		companyDoc, _ := db.GetCompanyDoc(fmt.Sprintf("%d", company.ID), user.ID)
-		ideaContent := GenerateIDEA(c.Request.Context(), companyDoc)
+		companyID := fmt.Sprintf("%d", company.ID)
+		companyDoc, _ := db.GetCompanyDoc(companyID, user.ID)
+		ideaContent := GenerateIDEA(c.Request.Context(), db, companyID, user.ID, companyDoc)
 		ideaHash := fmt.Sprintf("%x", sha256.Sum256([]byte(ideaContent)))
 
 gc := giteaClient(appCfg)
@@ -114,6 +143,14 @@ gc := giteaClient(appCfg)
 			log.Printf("[build] WriteFile failed for slug=%s: %v", slug, writeErr)
 			response.Respond(c, http.StatusInternalServerError, "Failed to write IDEA.md: "+writeErr.Error(), nil)
 			return
+		}
+
+		// Brand identity is optional — skip when none has been applied, and never
+		// fail the build if writing it errors.
+		if strings.TrimSpace(companyDoc.BrandingDoc) != "" {
+			if writeErr := gc.WriteFile(ctx, slug, "BRANDING.md", companyDoc.BrandingDoc, "Add BRANDING.md with brand identity"); writeErr != nil {
+				log.Printf("[build] WriteFile BRANDING.md failed for slug=%s: %v", slug, writeErr)
+			}
 		}
 
 		task := models.BuildTask{
@@ -186,9 +223,13 @@ func UpdateIdea(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc 
 			return
 		}
 
-		companyDoc, _ := db.GetCompanyDoc(fmt.Sprintf("%d", company.ID), user.ID)
+		companyID := fmt.Sprintf("%d", company.ID)
+		companyDoc, _ := db.GetCompanyDoc(companyID, user.ID)
+		// The user changed the idea text, so any existing idea_json is stale —
+		// clear it to force regeneration from the new description.
 		companyDoc.CompanyIdea = body.Description
-		ideaContent := GenerateIDEA(c.Request.Context(), companyDoc)
+		companyDoc.IdeaJSON = nil
+		ideaContent := GenerateIDEA(c.Request.Context(), db, companyID, user.ID, companyDoc)
 
 		gc := giteaClient(appCfg)
 		ctx := c.Request.Context()
