@@ -10,6 +10,7 @@ import (
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/landing"
 	"founders-toolkit-api/internal/social"
+	"net/url"
 	"time"
 
 	"github.com/nlpodyssey/openai-agents-go/agents"
@@ -148,6 +149,11 @@ type NavigateResult struct {
 
 type NavigateArgs struct {
 	PageID string `json:"page_id" jsonschema:"enum=workspace,enum=dashboard,enum=billing,enum=landing_pages,enum=waiting_list,enum=idea,enum=branding,enum=docs,enum=docs_branding,enum=docs_design,enum=docs_preferences,enum=companies"`
+	// Design and Color only apply when page_id is "branding". They pre-select a
+	// design style + color palette on the branding tab. Design is a style id
+	// (e.g. "minimalist") and Color is a palette slug (e.g. "blue-dos").
+	Design string `json:"design,omitempty"`
+	Color  string `json:"color,omitempty"`
 }
 
 type GenerateLandingPageArgs struct {
@@ -585,11 +591,19 @@ func BuildChatTools(db *database.Service, userID, companyID int64, agentCfg *con
 
 		agents.NewFunctionTool(
 			"navigate_to_page",
-			"Navigate the user's browser to a specific page. Only use when the user explicitly asks, or right after completing an action where going there is the obvious next step. Available page IDs: workspace, dashboard, billing, landing_pages, waiting_list, idea, branding, docs, docs_branding, docs_design, docs_preferences, companies",
+			"Navigate the user's browser to a specific page. Only use when the user explicitly asks, or right after completing an action where going there is the obvious next step. Available page IDs: workspace, dashboard, billing, landing_pages, waiting_list, idea, branding, docs, docs_branding, docs_design, docs_preferences, companies. When page_id is 'branding' you may also pass 'design' (a style id) and 'color' (a palette slug) to pre-select a recommended look on the branding tab.",
 			func(ctx context.Context, args NavigateArgs) (NavigateResult, error) {
 				route, ok := config.PageRoutes()[args.PageID]
 				if !ok {
 					return NavigateResult{}, fmt.Errorf("unknown page_id %q", args.PageID)
+				}
+				if args.PageID == "branding" {
+					if args.Design != "" {
+						route += "&design=" + url.QueryEscape(args.Design)
+					}
+					if args.Color != "" {
+						route += "&color=" + url.QueryEscape(args.Color)
+					}
 				}
 				if fn, ok := ctx.Value(navigateFnKey{}).(func(string)); ok {
 					fn(route)
