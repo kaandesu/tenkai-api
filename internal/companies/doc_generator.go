@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"time"
+
+	"founders-toolkit-api/models"
 
 	openai "github.com/openai/openai-go/v2"
 	"github.com/openai/openai-go/v2/option"
@@ -21,55 +22,45 @@ type DocInput struct {
 	SelectedColors []string
 }
 
-func GenerateCompanyDocs(input DocInput) (branding, design, preference string, err error) {
+// GenerateCompanyDocs generates the preference doc (markdown) and the structured
+// idea_json. Branding and design docs are intentionally no longer generated.
+func GenerateCompanyDocs(input DocInput) (preference string, ideaJSON models.JSONB, err error) {
 	client := openai.NewClient(option.WithAPIKey(os.Getenv("OPENAI_API_KEY")))
 
-	type result struct {
+	type strResult struct {
 		val string
 		err error
 	}
-	brandingCh := make(chan result, 1)
-	designCh := make(chan result, 1)
-	preferenceCh := make(chan result, 1)
-
-	go func() {
-		val, err := callOpenAI(client, fmt.Sprintf(
-			"[keep it short] You are a brand strategist. Generate a branding identity guide in markdown for the following company.\n\nCompany Name: %s\nCompany Idea: %s\nBrand Vibe: %s\n\nOutput only the markdown document.",
-			input.CompanyName, input.CompanyIdea, input.BrandVibe,
-		))
-		brandingCh <- result{val, err}
-	}()
-
-	go func() {
-		val, err := callOpenAI(client, fmt.Sprintf(
-			"[keep it short] You are a UI/UX designer. Generate a design system guide in markdown for the following brand.\n\nBrand Vibe: %s\nSelected Colors: %s\n\nOutput only the markdown document.",
-			input.BrandVibe, strings.Join(input.SelectedColors, ", "),
-		))
-		designCh <- result{val, err}
-	}()
+	type jsonResult struct {
+		val models.JSONB
+		err error
+	}
+	preferenceCh := make(chan strResult, 1)
+	ideaCh := make(chan jsonResult, 1)
 
 	go func() {
 		val, err := callOpenAI(client, fmt.Sprintf(
 			"[keep it short] You are a personalization expert. Generate a personalization and preferences profile in markdown for the following founder.\n\nName: %s\nAbout: %s\nInvolvement Level (1-5): %d\n\nOutput only the markdown document.",
 			input.UserName, input.About, input.Involvement,
 		))
-		preferenceCh <- result{val, err}
+		preferenceCh <- strResult{val, err}
 	}()
 
-	br := <-brandingCh
-	if br.err != nil {
-		return "", "", "", br.err
-	}
-	dr := <-designCh
-	if dr.err != nil {
-		return "", "", "", dr.err
-	}
+	go func() {
+		val, err := GenerateIdeaJSON(client, input.CompanyIdea)
+		ideaCh <- jsonResult{val, err}
+	}()
+
 	pr := <-preferenceCh
 	if pr.err != nil {
-		return "", "", "", pr.err
+		return "", nil, pr.err
+	}
+	ir := <-ideaCh
+	if ir.err != nil {
+		return "", nil, ir.err
 	}
 
-	return br.val, dr.val, pr.val, nil
+	return pr.val, ir.val, nil
 }
 
 const KampaiGeneratedName = "KAMPAI_GENERATED"

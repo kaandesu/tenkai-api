@@ -60,7 +60,7 @@ func CreateCompanyDocs(db *database.Service) gin.HandlerFunc {
 			SelectedColors: body.SelectedColors,
 		}
 
-		branding, design, preference, err := GenerateCompanyDocs(input)
+		preference, ideaJSON, err := GenerateCompanyDocs(input)
 		if err != nil {
 			response.Respond(c, http.StatusInternalServerError, "Failed to generate docs", nil)
 			return
@@ -76,9 +76,8 @@ func CreateCompanyDocs(db *database.Service) gin.HandlerFunc {
 			Involvement:    body.Involvement,
 			BrandVibe:      body.BrandVibe,
 			SelectedColors: models.StringArray(body.SelectedColors),
-			BrandingDoc:    branding,
-			DesignDoc:      design,
 			PreferenceDoc:  preference,
+			IdeaJSON:       ideaJSON,
 		}
 
 		if err := db.CreateCompanyDoc(doc); err != nil {
