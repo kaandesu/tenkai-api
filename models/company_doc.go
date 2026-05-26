@@ -16,6 +16,7 @@ type CompanyDoc struct {
 	BrandingDoc    string      `json:"branding_doc,omitempty"    gorm:"column:branding_doc"`
 	DesignDoc      string      `json:"design_doc,omitempty"      gorm:"column:design_doc"`
 	PreferenceDoc  string      `json:"preference_doc,omitempty"  gorm:"column:preference_doc"`
+	IdeaJSON       JSONB       `json:"idea_json,omitempty"       gorm:"column:idea_json;type:jsonb"`
 	CreatedAt      time.Time   `json:"created_at,omitempty"      gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt      time.Time   `json:"updated_at,omitempty"      gorm:"column:updated_at;autoUpdateTime"`
 }
