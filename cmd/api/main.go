@@ -45,10 +45,12 @@ func main() {
 	go a2a.StartOrchestrator(c.FindAgent("CEO Assistant"))
 	go a2a.StartFrontendAgent(db, c.FindAgent("Developer Agent"))
 	go a2a.StartSocialAgent(c.FindAgent("Social Media Agent"))
+	go a2a.StartVideoAgent(c.FindAgent("Video Agent"))
 
 	waitForPort(a2a.OrchestratorPort)
 	waitForPort(a2a.FrontendAgentPort)
 	waitForPort(a2a.SocialAgentPort)
+	waitForPort(a2a.VideoAgentPort)
 
 	if os.Getenv("APP_ENV") != "development" {
 		srv.Addr = "0.0.0.0:" + s.Port()
