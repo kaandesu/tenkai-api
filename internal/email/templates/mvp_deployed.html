@@ -8,72 +8,151 @@
       body {
         margin: 0;
         padding: 0;
-        background: #0a0a0a;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        color: #e5e5e5;
+        background: #000000;
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+        color: #d4d4d4;
       }
       .wrapper {
-        max-width: 560px;
+        max-width: 580px;
         margin: 40px auto;
         padding: 0 16px;
       }
       .card {
-        background: #111;
-        border: 1px solid #2a1a18;
-        border-radius: 12px;
+        background: #0a0a0a;
+        border: 1px solid #1f1f1f;
+        border-radius: 14px;
         overflow: hidden;
       }
       .header {
-        background: linear-gradient(
-          135deg,
-          #2b120f 0%,
-          #4a1d18 45%,
-          #d43c33 100%
-        );
-        padding: 40px 32px 32px;
+        background:
+          radial-gradient(
+            ellipse 600px 240px at 50% -20%,
+            rgba(212, 60, 51, 0.22),
+            transparent 70%
+          ),
+          #0a0a0a;
+        padding: 44px 32px 36px;
+        border-bottom: 1px solid #1f1f1f;
         text-align: center;
       }
-      .logo {
-        font-size: 13px;
+      .logo-eyes {
+        display: block;
+        height: 64px;
+        width: auto;
+        max-width: 160px;
+        margin: 0 auto 22px;
+        opacity: 0.95;
+        filter: drop-shadow(0 0 18px rgba(212, 60, 51, 0.4));
+        font-size: 22px;
         font-weight: 700;
-        letter-spacing: 0.15em;
+        letter-spacing: 0.2em;
         text-transform: uppercase;
-        color: #ff8a7d;
-        margin-bottom: 20px;
+        color: #d43c33;
+        text-align: center;
+        line-height: 64px;
+      }
+
+      .logo-text {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: #737373;
+        margin-bottom: 14px;
       }
       .headline {
         font-size: 26px;
-        font-weight: 700;
-        color: #fff;
-        margin: 0 0 8px;
+        font-weight: 600;
+        color: #fafafa;
+        margin: 0 0 10px;
         line-height: 1.25;
+        letter-spacing: -0.01em;
       }
       .subline {
         font-size: 14px;
-        color: #f5b7b1;
+        color: #a3a3a3;
         margin: 0;
+        line-height: 1.5;
       }
       .body {
-        padding: 32px;
+        padding: 28px 32px 32px;
+      }
+      .sender {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 16px;
+        background: #111111;
+        border: 1px solid #1f1f1f;
+        border-radius: 12px;
+        margin-bottom: 24px;
+      }
+      .sender img {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1px solid #2a2a2a;
+        background: linear-gradient(135deg, #d43c33, #7a1f1a);
+        color: #fafafa;
+        font-size: 13px;
+        font-weight: 600;
+        text-align: center;
+        line-height: 44px;
+        text-transform: uppercase;
+      }
+
+      .sender-text {
+        flex: 1;
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      .sender-name {
+        color: #fafafa;
+        font-weight: 600;
+      }
+      .sender-role {
+        color: #737373;
+        font-size: 12px;
+      }
+      .status-dot {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        background: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        vertical-align: middle;
+      }
+      .status-active {
+        font-size: 11px;
+        color: #22c55e;
+      }
+      .intro {
+        font-size: 15px;
+        line-height: 1.6;
+        color: #d4d4d4;
+        margin: 0 0 24px;
       }
       .url-box {
-        background: #1a1413;
-        border: 1px solid #3a2421;
-        border-radius: 8px;
-        padding: 16px 20px;
-        margin-bottom: 24px;
+        background: #111111;
+        border: 1px solid #1f1f1f;
+        border-radius: 12px;
+        padding: 14px 18px;
+        margin-bottom: 20px;
         word-break: break-all;
       }
       .url-label {
-        font-size: 11px;
+        font-size: 10px;
         text-transform: uppercase;
-        letter-spacing: 0.1em;
-        color: #9a7b76;
+        letter-spacing: 0.18em;
+        color: #737373;
         margin-bottom: 6px;
       }
       .url-value {
         font-size: 14px;
-        color: #ff8a7d;
+        color: #fafafa;
         font-weight: 500;
       }
       .btn {
@@ -85,16 +164,16 @@
         font-weight: 600;
         font-size: 15px;
         padding: 14px 24px;
-        border-radius: 8px;
+        border-radius: 10px;
         margin-bottom: 32px;
       }
       .section-title {
-        font-size: 12px;
-        font-weight: 700;
+        font-size: 11px;
+        font-weight: 600;
         text-transform: uppercase;
-        letter-spacing: 0.1em;
-        color: #9a7b76;
-        margin-bottom: 14px;
+        letter-spacing: 0.2em;
+        color: #737373;
+        margin-bottom: 16px;
       }
       .tips {
         margin: 0 0 32px;
@@ -103,57 +182,73 @@
       }
       .tips li {
         display: flex;
-        gap: 12px;
+        gap: 14px;
         margin-bottom: 14px;
         font-size: 14px;
-        color: #e7d3d0;
-        line-height: 1.55;
+        color: #a3a3a3;
+        line-height: 1.6;
       }
       .tip-icon {
         flex-shrink: 0;
-        width: 20px;
-        height: 20px;
-        background: #4a1d18;
-        color: #ffb4aa;
+        width: 22px;
+        height: 22px;
+        background: #1a1a1a;
+        border: 1px solid #2a2a2a;
+        color: #d43c33;
         border-radius: 50%;
         display: flex;
         align-items: center;
         justify-content: center;
         font-size: 11px;
+        font-weight: 600;
         margin-top: 1px;
       }
+      .tips strong {
+        color: #fafafa;
+        font-weight: 600;
+      }
       .cta-box {
-        background: #221614;
-        border: 1px solid #3a2421;
-        border-radius: 8px;
-        padding: 20px;
+        background: #111111;
+        border: 1px solid #1f1f1f;
+        border-radius: 12px;
+        padding: 18px 20px;
         margin-bottom: 32px;
       }
       .cta-box p {
-        margin: 0 0 12px;
+        margin: 0 0 10px;
         font-size: 14px;
-        color: #d6b0aa;
+        color: #a3a3a3;
         line-height: 1.55;
       }
       .cta-link {
-        color: #ff8a7d;
+        color: #d43c33;
         font-weight: 600;
-        text-decoration: underline;
+        text-decoration: none;
         font-size: 14px;
+      }
+      .signoff {
+        font-size: 14px;
+        color: #a3a3a3;
+        line-height: 1.6;
+        margin: 0 0 4px;
+      }
+      .signoff-name {
+        color: #fafafa;
+        font-weight: 600;
       }
       .divider {
         border: none;
-        border-top: 1px solid #2a1a18;
-        margin: 0 0 24px;
+        border-top: 1px solid #1f1f1f;
+        margin: 28px 0 20px;
       }
       .footer {
         text-align: center;
         font-size: 12px;
-        color: #7c5d59;
-        padding-bottom: 32px;
+        color: #525252;
       }
       .footer a {
-        color: #7c5d59;
+        color: #737373;
+        text-decoration: none;
       }
     </style>
   </head>
@@ -161,13 +256,37 @@
     <div class="wrapper">
       <div class="card">
         <div class="header">
-          <div class="logo">Kampai</div>
+          <img
+            class="logo-eyes"
+            src="https://kampai.dev/eyes.png"
+            alt="Kampai"
+            referrerpolicy="no-referrer"
+          />
           <div class="headline">Your MVP is live 🚀</div>
           <div class="subline">
             {{ .CompanyName }} has been deployed and is ready to share.
           </div>
         </div>
+
         <div class="body">
+          <div class="sender">
+            <img src="https://kampai.dev/agents/ceo_assistant.webp" alt="CA" />
+            <div class="sender-text">
+              <div class="sender-name">CEO Assistant</div>
+              <div class="sender-role">Executive Assistant · Kampai</div>
+            </div>
+            <div>
+              <span class="status-dot"></span
+              ><span class="status-active">Active</span>
+            </div>
+          </div>
+
+          <p class="intro">
+            Good news, the dev team just pushed {{ .CompanyName }} live using
+            Kampai Web Services. Test it out and let me know if there's anything
+            wrong or any change you want to make.
+          </p>
+
           <div class="url-box">
             <div class="url-label">Live URL</div>
             <div class="url-value">{{ .DeployedURL }}</div>
@@ -175,50 +294,32 @@
 
           <a class="btn" href="{{ .DeployedURL }}">Open your MVP →</a>
 
-          <div class="section-title">What to do next</div>
-          <ul class="tips">
-            <li>
-              <span class="tip-icon">1</span>
-              <span
-                ><strong style="color: #e5e5e5">Share it.</strong> Send the link
-                to early users, post on social, or add it to your bio. Real
-                traffic is the fastest way to learn what works.</span
-              >
-            </li>
-            <li>
-              <span class="tip-icon">2</span>
-              <span
-                ><strong style="color: #e5e5e5">Collect feedback.</strong> Use
-                the Kampai waiting-list widget to capture signups and gauge
-                demand before building more features.</span
-              >
-            </li>
-            <li>
-              <span class="tip-icon">3</span>
-              <span
-                ><strong style="color: #e5e5e5">Iterate fast.</strong> Trigger a
-                new build any time — your agents will pick up where they left
-                off and push an updated version.</span
-              >
-            </li>
-          </ul>
-
           {{ if .LowCredits }}
           <div class="cta-box">
             <p>
-              ⚡ You have
-              <strong style="color: #f59e0b">{{ .Credits }} credits</strong>
-              remaining — that may not be enough for your next build or deploy
+              You have
+
+              <strong style="color: #fafafa">{{ .Credits }} credits</strong>
+              remaining, that may not be enough for your next build or deploy
               cycle.
             </p>
             <p style="margin: 0">
-              Top up now to keep the momentum going.
+              Top up now to keep the momentum going.<br />
+
               <a class="cta-link" href="https://kampai.dev/billing"
                 >Add credits →</a
               >
             </p>
           </div>
           {{ end }}
+
+          <p class="signoff">Talk soon,</p>
+          <p class="signoff">
+            <span class="signoff-name">CEO Assistant</span><br />
+            <span style="color: #737373; font-size: 13px"
+              >on behalf of your Kampai team</span
+            >
+          </p>
 
           <hr class="divider" />
           <div class="footer">
