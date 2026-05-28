@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;padding:0;width:{{.W}}px;height:{{.H}}px;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#fff;}
+  body{
+    background:
+      radial-gradient(circle at 50% 30%, rgba(255,255,255,0.12) 0, transparent 60%),
+      linear-gradient(160deg, {{.Brand}} 0%, #2a1100 60%, #150800 100%);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:80px 56px;box-sizing:border-box;text-align:center;
+    background-size:cover;
+  }
+  .day{
+    font-size:42px;font-weight:700;letter-spacing:6px;text-transform:uppercase;
+    opacity:0.85;margin-bottom:36px;
+    padding:14px 28px;border:2px solid rgba(255,255,255,0.4);border-radius:999px;
+  }
+  h1{font-size:124px;font-weight:900;line-height:1.02;letter-spacing:-2px;margin:0;text-shadow:0 6px 30px rgba(0,0,0,0.5);}
+  .brand{
+    position:absolute;left:32px;top:32px;
+    font-size:24px;font-weight:700;opacity:0.85;letter-spacing:1px;
+  }
+</style></head>
+<body>
+  <div class="brand">{{.CompanyName}}</div>
+  {{if .Day}}<div class="day">{{.Day}}</div>{{end}}
+  <h1>{{.Hook}}</h1>
+</body></html>

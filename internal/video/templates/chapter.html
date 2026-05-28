@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;padding:0;width:{{.W}}px;height:{{.H}}px;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#fff;}
+  body{
+    background:linear-gradient(180deg,#0a0400 0%,#1a0900 100%);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:80px 64px;box-sizing:border-box;text-align:center;
+  }
+  .num{font-size:28px;font-weight:700;letter-spacing:8px;opacity:0.7;text-transform:uppercase;margin-bottom:32px;}
+  .line{width:120px;height:4px;background:{{.Brand}};border-radius:4px;margin:24px 0;}
+  h2{font-size:160px;font-weight:900;letter-spacing:-3px;margin:0;text-shadow:0 6px 30px rgba(0,0,0,0.5);}
+  .sub{font-size:36px;font-weight:500;margin-top:24px;opacity:0.8;max-width:780px;line-height:1.3;}
+</style></head>
+<body>
+  {{if .Num}}<div class="num">{{.Num}}</div>{{end}}
+  <h2>{{.Title}}</h2>
+  <div class="line"></div>
+  {{if .Sub}}<div class="sub">{{.Sub}}</div>{{end}}
+</body></html>

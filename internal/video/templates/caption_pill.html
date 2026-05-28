@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;padding:0;width:{{.W}}px;height:{{.H}}px;background:transparent;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;}
+  body{display:flex;align-items:flex-end;justify-content:center;padding:0 64px 28% 64px;box-sizing:border-box;}
+  .pill{
+    max-width:90%;
+    padding:28px 40px;
+    background:rgba(0,0,0,0.65);
+    color:#fff;
+    border-radius:28px;
+    font-size:58px;
+    font-weight:700;
+    line-height:1.18;
+    text-align:center;
+    box-shadow:0 18px 50px rgba(0,0,0,0.45);
+    border:1px solid rgba(255,255,255,0.08);
+  }
+</style></head>
+<body><div class="pill">{{.Text}}</div></body></html>

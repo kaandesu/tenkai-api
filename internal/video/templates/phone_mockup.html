@@ -1,0 +1,39 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;padding:0;width:{{.W}}px;height:{{.H}}px;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#fff;}
+  body{
+    background:
+      radial-gradient(circle at 50% 25%, rgba(255,120,40,0.18) 0, transparent 55%),
+      linear-gradient(165deg,#0c0400 0%,#1d0a02 100%);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:80px 56px;box-sizing:border-box;text-align:center;
+  }
+  .caption{font-size:46px;font-weight:700;margin-bottom:48px;max-width:880px;line-height:1.2;}
+  .phone{
+    width:560px;height:1120px;
+    background:#000;border-radius:64px;
+    padding:18px;box-sizing:border-box;
+    box-shadow:0 30px 80px rgba(0,0,0,0.6),0 0 0 6px rgba(255,255,255,0.06);
+    position:relative;
+  }
+  .phone::before{
+    content:"";position:absolute;left:50%;top:24px;transform:translateX(-50%);
+    width:160px;height:30px;background:#000;border-radius:18px;z-index:2;
+  }
+  .screen{
+    width:100%;height:100%;border-radius:48px;overflow:hidden;
+    background-color:#111;
+    background-image:url("{{.ScreenshotDataURI}}");
+    background-size:cover;background-position:top center;
+  }
+  .url{
+    margin-top:36px;font-size:28px;font-weight:600;opacity:0.75;letter-spacing:0.4px;
+    background:rgba(255,255,255,0.06);padding:14px 26px;border-radius:999px;
+    border:1px solid rgba(255,255,255,0.1);
+  }
+</style></head>
+<body>
+  {{if .Caption}}<div class="caption">{{.Caption}}</div>{{end}}
+  <div class="phone"><div class="screen"></div></div>
+  {{if .Url}}<div class="url">{{.Url}}</div>{{end}}
+</body></html>

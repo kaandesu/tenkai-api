@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;padding:0;width:{{.W}}px;height:{{.H}}px;background:transparent;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#fff;}
+  body{position:relative;}
+  .lt{
+    position:absolute;left:6%;bottom:12%;
+    background:linear-gradient(95deg,rgba(0,0,0,0.78) 0%,rgba(0,0,0,0.45) 100%);
+    border-left:8px solid {{.Brand}};
+    padding:22px 32px;border-radius:0 18px 18px 0;
+    box-shadow:0 18px 50px rgba(0,0,0,0.5);
+    backdrop-filter:blur(6px);
+  }
+  .name{font-size:48px;font-weight:800;line-height:1.1;}
+  .handle{font-size:30px;font-weight:600;opacity:0.85;margin-top:6px;}
+</style></head>
+<body>
+  <div class="lt">
+    <div class="name">{{.Name}}</div>
+    {{if .Handle}}<div class="handle">{{.Handle}}</div>{{end}}
+  </div>
+</body></html>
