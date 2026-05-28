@@ -10,10 +10,42 @@ import (
 	"founders-toolkit-api/internal/video"
 	"founders-toolkit-api/models"
 	"log"
+	"math/rand"
 	"strings"
 
 	"github.com/google/uuid"
 )
+
+// xfadeKinds is the full set of ffmpeg xfade transition names we trust.
+var xfadeKinds = []string{
+	"fade", "fadewhite", "fadeblack",
+	"wipeleft", "wiperight", "wipeup", "wipedown",
+	"slideleft", "slideright", "slideup", "slidedown",
+	"circleopen", "circleclose",
+	"smoothleft", "smoothright", "smoothup", "smoothdown",
+	"diagtl", "diagtr", "diagbl", "diagbr",
+	"pixelize", "radial", "hblur",
+}
+
+// shuffleEffects overrides the AI's transition pick with a server-side random
+// choice. LLMs collapse to favorites (slideleft, slideright) no matter the
+// temperature — this guarantees real variety per render. Also flips xfade →
+// cut about 1/3 of the time so the OVERALL feel changes between runs.
+func shuffleEffects(e *video.Effects) *video.Effects {
+	if e == nil {
+		e = &video.Effects{Transitions: "cut"}
+	}
+	// 1 in 3 runs: hard cuts, no transitions at all.
+	if rand.Intn(3) == 0 {
+		return &video.Effects{Transitions: "cut"}
+	}
+	// Otherwise: force xfade with a randomly chosen kind + random duration.
+	return &video.Effects{
+		Transitions:    "xfade",
+		TransitionKind: xfadeKinds[rand.Intn(len(xfadeKinds))],
+		TransitionMs:   300 + rand.Intn(401), // 300–700
+	}
+}
 
 // stripFences removes ```json ... ``` wrappers some models add around JSON.
 func stripFences(raw string) string {
@@ -155,7 +187,7 @@ func enqueueVideo(db *database.Service, userID, companyID int64, campaign models
 		Height:       1920,
 		SceneSeconds: 3.0,
 		OutroSeconds: 3.5,
-		Effects:      concept.Effects,
+		Effects:      shuffleEffects(concept.Effects),
 		Intro:        concept.Intro,
 		Composition:  concept.Composition,
 		MVPURL:       mvpURL,

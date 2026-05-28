@@ -13,14 +13,13 @@ import (
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/a2aproject/a2a-go/a2asrv/eventqueue"
 	"github.com/nlpodyssey/openai-agents-go/agents"
-	"github.com/openai/openai-go/v2/packages/param"
 )
 
 const VideoAgentPort = 9095
 
 const defaultVideoInstructions = `You are a short-form video DIRECTOR for startup marketing reels (TikTok / Instagram, vertical 9:16, ~15–20 seconds total).
 
-You receive optional BRANDING, optional REAL COMPANY DATA, an optional AVAILABLE_MVP_URL (a live deployed app URL), and a campaign brief describing the voice and goal.
+You receive optional BRANDING, an optional AVAILABLE_MVP_URL (a live deployed app URL), and a campaign brief describing the voice and goal.
 
 Your job is to choose, scene by scene, the BEST visual approach. You have many tools — never use one out of habit; only when it genuinely improves the reel.
 
@@ -76,9 +75,10 @@ Split-screen scene shape:
 Overlay kinds (only valid on "stock" scenes; set "overlay": null otherwise):
   • { "kind": "caption_pill", "text": "..." }    — a designed text pill (sparingly; scene.text already pills).
   • { "kind": "stat_card", "value": "1,200", "label": "on the waitlist" } — a floating real-number card.
-  • { "kind": "stamp", "text": "LIVE" }          — a small corner stamp / badge (LIVE, BETA, NEW, DAY 47).
   • { "kind": "lower_third", "name": "Kaan", "handle": "@trykampai" } — news-style lower-third.
   • { "kind": "tag_pill", "text": "#BuildInPublic" } — a small hashtag pill bottom-left.
+
+NEVER stamp generic marketing badges like LIVE / NEW / BETA / HOT / URGENT onto a scene. Those words are banned from every overlay's text and from scene.text. There is no "stamp" overlay — do not invent one.
 
 Effects:
   • effects.transitions: "xfade" for energetic / launch / hype briefs, "cut" for calm / documentary / authentic-progress briefs. Default "cut" when unsure.
@@ -94,7 +94,6 @@ Composition:
 Hard rules:
 - Produce 2 to 4 scenes (not counting an optional intro or the outro, which are appended automatically).
 - search_query (for "stock") must be concrete and visual.
-- Use REAL COMPANY DATA when provided (waitlist count, live page, etc.) to make it authentic; never invent specific fake numbers.
 - catchphrase is the brand punchline on the outro card — short and bold.
 - Default everything off (intro disabled, brand_frame false, overlay null, transitions "cut"). Only turn things on when they clearly fit the brief.
 - Output ONLY the raw JSON object.
@@ -161,9 +160,9 @@ func StartVideoAgent(cfg *config.AgentConfig) {
 		WithModel(model)
 	// High temperature + top_p so every generation produces a different structure
 	// (different scene kinds, different ordering, different overlays).
-	videoAgent.ModelSettings.Temperature = param.NewOpt(1.15)
-	videoAgent.ModelSettings.TopP = param.NewOpt(0.95)
-	videoAgent.ModelSettings.PresencePenalty = param.NewOpt(0.5)
+	// videoAgent.ModelSettings.Temperature = param.NewOpt(1.15)
+	// videoAgent.ModelSettings.TopP = param.NewOpt(0.95)
+	// videoAgent.ModelSettings.PresencePenalty = param.NewOpt(0.5)
 
 	executor := &videoExecutor{agent: videoAgent}
 
