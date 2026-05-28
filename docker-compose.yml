@@ -48,6 +48,24 @@ services:
       COOLIFY_SERVER_UUID: ${COOLIFY_SERVER_UUID}
       GITEA_TOKEN: ${GITEA_TOKEN}
 
+  video-editor:
+    build:
+      dockerfile: Dockerfile
+      target: video-editor
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      APP_ENV: ${APP_ENV}
+      DB_URL: ${DB_URL}
+      PEXELS_API_KEY: ${PEXELS_API_KEY}
+      BUCKET_ENDPOINT: ${BUCKET_ENDPOINT}
+      BUCKET_ACCESS_KEY: ${BUCKET_ACCESS_KEY}
+      BUCKET_SECRET_KEY: ${BUCKET_SECRET_KEY}
+      BUCKET_NAME: ${BUCKET_NAME}
+      BUCKET_PUBLIC_BASE_URL: ${BUCKET_PUBLIC_BASE_URL}
+      BUCKET_SECURE: ${BUCKET_SECURE}
+
   supervisor:
     build:
       dockerfile: Dockerfile

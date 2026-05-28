@@ -12,6 +12,7 @@ build:
 	@go build -o scheduler ./cmd/scheduler
 	@go build -o supervisor ./cmd/supervisor
 	@go build -o deployer ./cmd/deployer
+	@go build -o video-editor ./cmd/video-editor
 
 # Run both binaries: API first, then Scheduler
 run: build
@@ -33,6 +34,9 @@ run-scheduler:
 
 run-deployer:
 	@go run cmd/deployer/main.go
+
+run-video-editor:
+	@go run cmd/video-editor/main.go
 
 # Create DB container
 docker-run:
