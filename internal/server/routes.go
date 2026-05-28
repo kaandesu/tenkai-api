@@ -132,6 +132,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.DELETE("/:id/campaigns/:campaignId", campaigns.DeleteCampaign(s.db))
 		companyGroup.POST("/:id/campaigns/:campaignId/generate", credits.Require(s.db, s.agentCfg, "Social Media Agent"), campaigns.GenerateCampaign(s.db, s.agentCfg, s.appCfg))
 		companyGroup.GET("/:id/artifacts", campaigns.ListArtifacts(s.db))
+		companyGroup.PATCH("/:id/artifacts/:artifactId/publish", campaigns.MarkArtifactPublished(s.db))
 		companyGroup.POST("/:id/schedule", schedule.EnableSchedule(s.db, s.agentCfg))
 		companyGroup.GET("/:id/schedule", schedule.ListSchedules(s.db))
 		companyGroup.PATCH("/:id/schedule/:agentName", schedule.UpdateSchedule(s.db, s.agentCfg))

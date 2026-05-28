@@ -13,9 +13,10 @@ type SocialArtifact struct {
 	PublicURL  string    `json:"public_url"  gorm:"not null;default:''"`
 	ObjectKey  string    `json:"object_key"  gorm:"not null;default:''"`
 	Meta       JSONB     `json:"meta"        gorm:"type:jsonb;default:'{}'"`
-	Status     string    `json:"status"      gorm:"not null;default:queued"`
-	CreatedAt  time.Time `json:"created_at"  gorm:"autoCreateTime"`
-	UpdatedAt  time.Time `json:"updated_at"  gorm:"autoUpdateTime"`
+	Status      string     `json:"status"       gorm:"not null;default:queued"`
+	PublishedAt *time.Time `json:"published_at" gorm:"column:published_at"`
+	CreatedAt   time.Time  `json:"created_at"   gorm:"autoCreateTime"`
+	UpdatedAt   time.Time  `json:"updated_at"   gorm:"autoUpdateTime"`
 }
 
 func (SocialArtifact) TableName() string { return "social_artifacts" }

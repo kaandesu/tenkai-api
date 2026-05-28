@@ -150,7 +150,7 @@ func StartVideoAgent(cfg *config.AgentConfig) {
 		instructions = cfg.SystemPrompt
 	}
 
-	model := "gpt-5.4"
+	model := "gpt-5-nano"
 	if cfg != nil && cfg.Model.Planner != "" {
 		model = cfg.Model.Planner
 	}

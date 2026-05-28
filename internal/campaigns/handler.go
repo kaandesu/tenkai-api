@@ -3,6 +3,7 @@ package campaigns
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/models"
@@ -129,13 +130,49 @@ func ListArtifacts(db *database.Service) gin.HandlerFunc {
 		user := c.MustGet("user").(models.User)
 		companyID := c.Param("id")
 		campaignID := c.Query("campaign_id")
+		platform := c.Query("platform")
 
-		artifacts, err := db.GetSocialArtifactsByCompany(companyID, user.ID, campaignID)
+		artifacts, err := db.GetSocialArtifactsByCompany(companyID, user.ID, campaignID, platform)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch artifacts"})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"count": len(artifacts), "artifacts": artifacts})
+	}
+}
+
+// MarkArtifactPublished records that the user has externally published this
+// artifact. There's no real way to verify a manual upload — this just stamps
+// the row so the UI can show a PUBLISHED badge.
+func MarkArtifactPublished(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+		companyID := c.Param("id")
+		artifactIDStr := c.Param("artifactId")
+
+		company, err := db.GetCompanyByID(companyID, user.ID)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "company not found"})
+			return
+		}
+
+		var artifactID int64
+		if _, err := fmt.Sscanf(artifactIDStr, "%d", &artifactID); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid artifact id"})
+			return
+		}
+
+		if err := db.MarkArtifactPublished(artifactID, user.ID, company.ID); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to mark published"})
+			return
+		}
+
+		artifact, err := db.GetSocialArtifactByID(artifactID)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"status": "published"})
+			return
+		}
+		c.JSON(http.StatusOK, artifact)
 	}
 }
 

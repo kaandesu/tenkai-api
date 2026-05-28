@@ -1,6 +1,7 @@
 package database
 
 import (
+	"fmt"
 	"founders-toolkit-api/models"
 	"time"
 
@@ -45,14 +46,27 @@ func (s *Service) CreateSocialArtifact(a *models.SocialArtifact) error {
 	return s.DB.Create(a).Error
 }
 
-func (s *Service) GetSocialArtifactsByCompany(companyID string, userID int64, campaignID string) ([]models.SocialArtifact, error) {
+func (s *Service) GetSocialArtifactsByCompany(companyID string, userID int64, campaignID, platform string) ([]models.SocialArtifact, error) {
 	var artifacts []models.SocialArtifact
 	q := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID)
 	if campaignID != "" {
 		q = q.Where("campaign_id = ?", campaignID)
 	}
+	if platform != "" {
+		// Match either the direct platform column OR membership in meta.platforms
+		// (one shared render targets multiple platforms via that array).
+		q = q.Where("(platform = ? OR meta->'platforms' @> ?::jsonb)", platform, fmt.Sprintf(`["%s"]`, platform))
+	}
 	err := q.Order("created_at DESC").Find(&artifacts).Error
 	return artifacts, err
+}
+
+// MarkArtifactPublished stamps published_at = NOW() for the artifact, scoped
+// to the user + company so users can't toggle others' artifacts.
+func (s *Service) MarkArtifactPublished(artifactID int64, userID, companyID int64) error {
+	return s.DB.Model(&models.SocialArtifact{}).
+		Where("id = ? AND user_id = ? AND company_id = ?", artifactID, userID, companyID).
+		Update("published_at", time.Now()).Error
 }
 
 func (s *Service) GetSocialArtifactByID(artifactID int64) (models.SocialArtifact, error) {
