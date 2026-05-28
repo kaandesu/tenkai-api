@@ -6,6 +6,7 @@ import (
 	"founders-toolkit-api/internal/agents"
 	"founders-toolkit-api/internal/auth"
 	"founders-toolkit-api/internal/build"
+	"founders-toolkit-api/internal/campaigns"
 	"founders-toolkit-api/internal/deploy"
 	"founders-toolkit-api/internal/chat"
 	"founders-toolkit-api/internal/companies"
@@ -71,6 +72,7 @@ func (s *Server) registerRoutes() {
 
 	// DEBUG ONLY — remove before deploying to production
 	s.router.GET("/debug/run-prompt", landing.DoNotUseOnlyForDebug(s.db))
+	s.router.GET("/debug/bucket-check", BucketCheck())
 
 	authGroup := s.router.Group("/auth")
 	{
@@ -123,6 +125,13 @@ func (s *Server) registerRoutes() {
 		companyGroup.POST("/:id/social-media/:media/generate", credits.Require(s.db, s.agentCfg, "Social Media Agent"), social.GenerateSocialMediaPost(s.db, s.agentCfg, s.appCfg))
 		companyGroup.GET("/:id/social-media/:media", social.ListPlatformPosts(s.db))
 		companyGroup.GET("/:id/social-media/:media/:postId", social.GetPlatformPost(s.db))
+		companyGroup.POST("/:id/campaigns", campaigns.CreateCampaign(s.db))
+		companyGroup.GET("/:id/campaigns", campaigns.ListCampaigns(s.db))
+		companyGroup.POST("/:id/campaigns/ai-brief", campaigns.GenerateBrief(s.db))
+		companyGroup.PATCH("/:id/campaigns/:campaignId", campaigns.UpdateCampaign(s.db))
+		companyGroup.DELETE("/:id/campaigns/:campaignId", campaigns.DeleteCampaign(s.db))
+		companyGroup.POST("/:id/campaigns/:campaignId/generate", credits.Require(s.db, s.agentCfg, "Social Media Agent"), campaigns.GenerateCampaign(s.db, s.agentCfg, s.appCfg))
+		companyGroup.GET("/:id/artifacts", campaigns.ListArtifacts(s.db))
 		companyGroup.POST("/:id/schedule", schedule.EnableSchedule(s.db, s.agentCfg))
 		companyGroup.GET("/:id/schedule", schedule.ListSchedules(s.db))
 		companyGroup.PATCH("/:id/schedule/:agentName", schedule.UpdateSchedule(s.db, s.agentCfg))
