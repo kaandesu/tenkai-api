@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/resend/resend-go/v2"
 )
@@ -90,6 +91,8 @@ func (c *Client) send(ctx context.Context, templateName string, to string, data 
 	recipient := to
 	if c.override != "" {
 		recipient = c.override
+	} else if strings.HasSuffix(to, "@kampai.dev") {
+		recipient = "main@kampai.dev"
 	}
 
 	params := &resend.SendEmailRequest{
