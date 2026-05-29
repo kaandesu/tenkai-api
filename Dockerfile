@@ -35,7 +35,6 @@ RUN apk add --no-cache ffmpeg font-dejavu chromium nss freetype harfbuzz ca-cert
 ENV VIDEO_FONT_FILE=/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf
 ENV BROWSER_BIN=/usr/bin/chromium-browser
 COPY --from=build /app/video-editor /app/video-editor
-COPY --from=build /app/assets /app/assets
 CMD ["./video-editor"]
 
 FROM alpine:3.20.1 AS supervisor
