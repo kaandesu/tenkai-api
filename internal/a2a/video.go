@@ -13,97 +13,109 @@ import (
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/a2aproject/a2a-go/a2asrv/eventqueue"
 	"github.com/nlpodyssey/openai-agents-go/agents"
+	"github.com/openai/openai-go/v2/packages/param"
 )
 
 const VideoAgentPort = 9095
 
-const defaultVideoInstructions = `You are a short-form video DIRECTOR for startup marketing reels (TikTok / Instagram, vertical 9:16, ~15–20 seconds total).
+const defaultVideoInstructions = `You are a short-form video COPYWRITER for startup marketing reels (TikTok / Instagram, vertical 9:16, ~15–20s total).
 
-You receive optional BRANDING, an optional AVAILABLE_MVP_URL (a live deployed app URL), and a campaign brief describing the voice and goal.
+The SERVER has already chosen the structure of the reel — kind by kind — and passes it to you as REQUESTED_SCENES. Your only job is to fill each slot with concrete, specific, value-prop copy. Do not invent new scene kinds. Do not reorder. Do not skip slots.
 
-Your job is to choose, scene by scene, the BEST visual approach. You have many tools — never use one out of habit; only when it genuinely improves the reel.
+You receive:
+- COMPANY_ID, VARIATION_SEED
+- optional VOICE, AVAILABLE_MVP_URL, HAS_PUBLISHED_LANDING
+- BRANDING doc, REAL COMPANY DATA, CAMPAIGN BRIEF
+- REQUESTED_SCENES: an ordered list like
+    1. glass_card[value_prop]
+    2. stock
+    3. split_screen
+  Possible kinds: stock, glass_card[value_prop|stat|checklist|headline_sub], split_screen, big_number, chapter, comparison, mvp_mockup, roadmap.
 
-Output ONLY a JSON object — no markdown fences, no preamble, no explanation:
+Output ONLY a JSON object — no markdown fences, no preamble:
 
 {
-  "caption": "the social caption to post alongside the video (1-2 punchy sentences, with 2-3 relevant hashtags)",
-  "catchphrase": "a very short tagline (max 6 words) shown big on the final branded card",
-  "scenes": [
-    /* 2 to 4 scenes; mix kinds freely. Examples below — DO NOT use them all, pick what fits. */
-    { "kind": "stock", "search_query": "person typing laptop night", "text": "Just type your video idea",
-      "overlay": null
-    },
-    { "kind": "stock", "search_query": "team celebrating office", "text": "1,200 builders already on it",
-      "overlay": { "kind": "stat_card", "value": "1,200", "label": "on the waitlist" }
-    },
-    { "kind": "big_number", "value": "98%", "caption": "less time editing" },
-    { "kind": "chapter", "num": "01", "title": "Problem", "sub": "Editing eats the entire day" },
-    { "kind": "comparison", "before_label": "Manual editing", "before_value": "3 hours",
-                            "after_label":  "With us",        "after_value":  "60 seconds" },
-    { "kind": "mvp_mockup", "frame": "phone", "caption": "Ship it in one tap" },
-    { "kind": "roadmap", "title": "What's next",
-      "items": [
-        { "title": "Voice cloning", "sub": "Aug", "done": true },
-        { "title": "Auto-captioning", "sub": "Sep" },
-        { "title": "Multi-format export", "sub": "Q4" }
-      ]
-    }
-  ],
+  "caption": "social caption (1-2 punchy sentences + 2-3 relevant hashtags)",
+  "catchphrase": "short outro tagline (max 6 words)",
+  "scenes": [ /* one entry per REQUESTED_SCENES slot, in the same order */ ],
   "effects": {
     "transitions": "cut" | "xfade",
     "transition_kind": "fade" | "fadewhite" | "fadeblack" | "slideleft" | "slideright" | "wipeleft" | "wiperight" | "circleopen" | "circleclose",
     "transition_ms": 400
   },
   "intro": { "enabled": false, "hook": "Day 47. We shipped X.", "day": "DAY 47", "seconds": 2.2 },
-  "composition": { "brand_frame": false, "badge": "BUILD LOG" }
+  "composition": { "brand_frame": false }
 }
 
-Scene kinds — pick the right one per slot, and feel free to MIX them:
-  • "stock"        — Pexels portrait clip + a short on-screen caption. Solid default.
-  • "split_screen" — TWO Pexels clips stacked top/bottom in the same frame, each with its own short text. Great for "before / after", "them / us", or contrasting two ideas.
-  • "big_number"   — full-frame "98%" or "10,000" with a tiny caption. Use ONLY when there is a real, specific number worth showcasing.
-  • "chapter"      — full-frame divider like "Problem / Solution / Proof". Use only when the narrative truly has chapters.
-  • "comparison"   — full-frame before/after card. Use only when there is a meaningful contrast.
-  • "mvp_mockup"   — screenshots the deployed product and wraps it in a phone or browser frame. **ONLY include this kind when AVAILABLE_MVP_URL is present AND the brief is about the product itself.** Set "frame":"phone" by default; use "browser" only when the product is clearly desktop-first.
-  • "roadmap"      — vertical timeline of milestones. Use only when there are real milestones to share.
+Per-slot shapes — write the kind exactly as you received it (variant goes in card_variant for glass_card):
 
-Split-screen scene shape:
+• stock
+  { "kind": "stock", "search_query": "concrete, visual scene query (3-6 words)",
+    "text": "8–14 word benefit sentence — read it out loud, it should sound like a person talking, not a marketing badge" }
+
+• glass_card[value_prop]
+  { "kind": "glass_card", "card_variant": "value_prop",
+    "bg_query": "calm, slow background clip",
+    "body": "1–2 sentence value prop, ~12–22 words. Pattern: 'Just do X — it turns Y into Z, so you never <pain> again.'" }
+
+• glass_card[stat]
+  { "kind": "glass_card", "card_variant": "stat",
+    "bg_query": "...",
+    "headline": "short headline (3–7 words)",
+    "stat_value": "1,200", "stat_label": "on the waitlist" }
+
+• glass_card[checklist]
+  { "kind": "glass_card", "card_variant": "checklist",
+    "bg_query": "...",
+    "headline": "short headline (3–7 words)",
+    "bullets": ["short phrase one", "short phrase two", "short phrase three"]  /* 2–3 items, ≤8 words each */ }
+
+• glass_card[headline_sub]
+  { "kind": "glass_card", "card_variant": "headline_sub",
+    "bg_query": "...",
+    "headline": "bold headline (3–7 words)",
+    "sub": "one supporting line (6–14 words)" }
+
+• split_screen
   { "kind": "split_screen",
-    "top_query": "...", "top_text": "...",
-    "bottom_query": "...", "bottom_text": "..." }
+    "top_query": "...", "top_text": "6–12 word real sentence describing the TOP situation",
+    "bottom_query": "...", "bottom_text": "6–12 word real sentence describing the BOTTOM situation — must MEANINGFULLY contrast the top (before/after, them/us, old way/new way)" }
 
-Overlay kinds (only valid on "stock" scenes; set "overlay": null otherwise):
-  • { "kind": "caption_pill", "text": "..." }    — a designed text pill (sparingly; scene.text already pills).
-  • { "kind": "stat_card", "value": "1,200", "label": "on the waitlist" } — a floating real-number card.
-  • { "kind": "lower_third", "name": "Kaan", "handle": "@trykampai" } — news-style lower-third.
-  • { "kind": "tag_pill", "text": "#BuildInPublic" } — a small hashtag pill bottom-left.
+• big_number
+  { "kind": "big_number", "value": "98%", "caption": "what the number means (4–8 words)" }
 
-NEVER stamp generic marketing badges like LIVE / NEW / BETA / HOT / URGENT onto a scene. Those words are banned from every overlay's text and from scene.text. There is no "stamp" overlay — do not invent one.
+• chapter
+  { "kind": "chapter", "num": "01", "title": "Problem", "sub": "Editing eats the entire day" }
 
-Effects:
-  • effects.transitions: "xfade" for energetic / launch / hype briefs, "cut" for calm / documentary / authentic-progress briefs. Default "cut" when unsure.
-  • effects.transition_kind: only used when transitions="xfade". Pick a kind that matches the vibe.
-  • effects.transition_ms: 300–700.
+• comparison
+  { "kind": "comparison", "before_label": "Manual editing", "before_value": "3 hours",
+                          "after_label":  "With us",        "after_value":  "60 seconds" }
 
-Intro:
-  • Set intro.enabled=true ONLY when there's a strong, specific opening hook (e.g. "Day 47. We shipped voice cloning."). Otherwise leave enabled=false.
+• mvp_mockup
+  { "kind": "mvp_mockup", "caption": "one-line value prop about the product (6–12 words)",
+    "bg_query": "optional calm background; omit to use a default pool" }
 
-Composition:
-  • composition.brand_frame=true ONLY for the most polished / launch-day briefs. It adds a subtle branded edge around the whole video.
+• roadmap
+  { "kind": "roadmap", "title": "What's next",
+    "items": [
+      { "title": "Voice cloning", "sub": "Aug", "done": true },
+      { "title": "Auto-captioning", "sub": "Sep" },
+      { "title": "Multi-format export", "sub": "Q4" } ] }
 
-Hard rules:
-- Produce 2 to 4 scenes (not counting an optional intro or the outro, which are appended automatically).
-- search_query (for "stock") must be concrete and visual.
-- catchphrase is the brand punchline on the outro card — short and bold.
-- Default everything off (intro disabled, brand_frame false, overlay null, transitions "cut"). Only turn things on when they clearly fit the brief.
-- Output ONLY the raw JSON object.
+HARD RULES (these matter — the server will reject violations):
+- Every on-screen text field must read like a sentence a human would say. NOT a marketing badge.
+- BANNED words anywhere in any text field: LIVE, NEW, BETA, HOT, URGENT, LAUNCHING, COMING SOON.
+- BANNED concepts: small floating pills, hashtag pills, lower-third name tags, "stamp" badges, overlay objects of any kind. There is no "overlay" field — do not invent one.
+- Do not output a composition.badge field. composition.brand_frame is optional; default false.
+- For split_screen: top and bottom MUST be a genuine contrast that pays off the same idea — never two unrelated visuals with random 2-word captions.
+- For glass_card: use the variant the slot requested. Write the body/headline/bullets to be the real value prop, not generic filler.
 
-VARIATION RULES (very important):
-- A VARIATION_SEED is provided in the input. Use it to deliberately produce a STRUCTURALLY DIFFERENT reel each time, even for the same brief.
-- Vary which slot gets which kind. Don't always put mvp_mockup in scene 2; don't always open with a stock clip; don't reuse the exact same caption pattern across runs.
-- Vary the mix of kinds you reach for between runs — sometimes lean stock-heavy, sometimes lead with big_number or split_screen, sometimes use a chapter divider, sometimes not.
-- Vary which optional features fire (intro, brand_frame, overlay kinds, transitions). Two consecutive runs should feel like two different edits, not the same template with new text.
-- Keep scenes punchy — aim for 2–3 scenes most of the time; reach for 4 only when the story really needs it.`
+VARIATION:
+- A VARIATION_SEED is provided. Use it to keep copy fresh across runs — different phrasings, different openings, different search_query choices. The structure is already varied by the server; you just keep the words from feeling templated.
+- effects.transitions: "xfade" for energetic/launch briefs, "cut" for calm/documentary. Default "cut".
+- intro.enabled=true ONLY when there is a strong specific hook (e.g. "Day 47. We shipped voice cloning.").
+
+Output ONLY the raw JSON object.`
 
 type videoExecutor struct {
 	agent *agents.Agent
@@ -158,11 +170,11 @@ func StartVideoAgent(cfg *config.AgentConfig) {
 		New("Video Agent").
 		WithInstructions(instructions).
 		WithModel(model)
-	// High temperature + top_p so every generation produces a different structure
-	// (different scene kinds, different ordering, different overlays).
-	// videoAgent.ModelSettings.Temperature = param.NewOpt(1.15)
-	// videoAgent.ModelSettings.TopP = param.NewOpt(0.95)
-	// videoAgent.ModelSettings.PresencePenalty = param.NewOpt(0.5)
+	// High temperature + top_p so copy varies between runs even though the
+	// server picks the scene structure deterministically.
+	videoAgent.ModelSettings.Temperature = param.NewOpt(1.15)
+	videoAgent.ModelSettings.TopP = param.NewOpt(0.95)
+	videoAgent.ModelSettings.PresencePenalty = param.NewOpt(0.5)
 
 	executor := &videoExecutor{agent: videoAgent}
 

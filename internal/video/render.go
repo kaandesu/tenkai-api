@@ -183,11 +183,37 @@ func RenderWithMusic(spec RenderSpec, outputPath, musicPath string) error {
 				log.Printf("[render] split_screen scene %d failed, skipping: %v", i, err)
 				continue
 			}
-		case "mvp_mockup":
-			if !renderer.Available() || spec.MVPURL == "" {
+		case "glass_card":
+			if !renderer.Available() {
+				log.Printf("[render] glass_card scene %d skipped: chromium unavailable", i)
 				continue
 			}
-			if err := renderMockupScene(renderer, spec, scene, segPath, workDir, i); err != nil {
+			rawPath, err := fetchStockClip(scene.BgQuery, workDir, fmt.Sprintf("gc%d_bg", i))
+			if err != nil {
+				log.Printf("[render] glass_card scene %d bg fetch failed: %v", i, err)
+				continue
+			}
+			lastRaw = rawPath
+			if err := renderGlassCardScene(renderer, spec, scene, rawPath, segPath, workDir, i); err != nil {
+				log.Printf("[render] glass_card scene %d failed, skipping: %v", i, err)
+				continue
+			}
+		case "mvp_mockup":
+			if !renderer.Available() {
+				log.Printf("[render] mvp_mockup scene %d skipped: chromium unavailable", i)
+				continue
+			}
+			if spec.MVPURL == "" && spec.PublishedLandingHTML == "" {
+				log.Printf("[render] mvp_mockup scene %d skipped: no MVPURL and no published landing HTML", i)
+				continue
+			}
+			rawPath, err := fetchStockClip(mockupBgQuery(scene.BgQuery), workDir, fmt.Sprintf("mv%d_bg", i))
+			if err != nil {
+				log.Printf("[render] mvp_mockup scene %d bg fetch failed: %v", i, err)
+				continue
+			}
+			lastRaw = rawPath
+			if err := renderMockupScene(renderer, spec, scene, rawPath, segPath, workDir, i); err != nil {
 				log.Printf("[render] mvp_mockup scene %d failed, skipping: %v", i, err)
 				continue
 			}
@@ -241,7 +267,7 @@ func RenderWithMusic(spec RenderSpec, outputPath, musicPath string) error {
 	if spec.Composition != nil && spec.Composition.BrandFrame && renderer.Available() {
 		framedPath := filepath.Join(workDir, "framed.mp4")
 		framePNG := filepath.Join(workDir, "brand_frame.png")
-		frameData := map[string]any{"W": spec.Width, "H": spec.Height, "Brand": brandOrDefault(spec.Outro.BrandColor), "Badge": spec.Composition.Badge}
+		frameData := map[string]any{"W": spec.Width, "H": spec.Height, "Brand": brandOrDefault(spec.Outro.BrandColor)}
 		if err := renderer.RenderToPNG("brand_frame", frameData, spec.Width, spec.Height, framePNG); err == nil {
 			if err := overlayFullVideo(concatPath, framePNG, framedPath); err == nil {
 				concatPath = framedPath
@@ -385,81 +411,67 @@ func brandOrDefault(b string) string {
 	return b
 }
 
-// renderStockScene encodes a stock (Pexels) scene. If the AI attached an
-// HTML overlay (caption pill or stat card) we composite it on top; otherwise
-// we fall back to drawtext so behaviour is consistent with older specs.
+// renderStockScene encodes a stock (Pexels) scene with the on-screen text
+// burned in via drawtext. No floating pills or badges — the user banned them.
 func renderStockScene(r *Renderer, spec RenderSpec, scene Scene, font, rawPath, outPath, workDir string, idx int) error {
-	overlayPNG := ""
-
-	// Caption pill comes either from an explicit overlay or implicitly from scene.Text
-	// when chromium is available — strictly an upgrade over drawtext.
-	if r.Available() {
-		if scene.Overlay != nil {
-			overlayPNG = renderSceneOverlay(r, spec, scene.Overlay, workDir, idx)
-		}
-		if overlayPNG == "" && scene.Text != "" {
-			overlayPNG = renderCaptionPill(r, spec, scene.Text, workDir, idx)
-		}
-	}
-
-	if overlayPNG != "" {
-		return encodeStockSceneWithOverlay(rawPath, overlayPNG, outPath, spec)
-	}
-	// Fallback: drawtext path (used when chromium isn't around).
+	_ = r
 	vf := sceneFilter(spec, font, scene.Text, workDir, idx)
 	return encodeSegment(rawPath, outPath, vf, spec.SceneSeconds)
 }
 
-// renderSceneOverlay dispatches an overlay struct to the right template.
-// Returns the path to the rendered PNG, or "" if it couldn't be produced.
-func renderSceneOverlay(r *Renderer, spec RenderSpec, ov *SceneOverlay, workDir string, idx int) string {
-	brand := brandOrDefault(spec.Outro.BrandColor)
-	png := filepath.Join(workDir, fmt.Sprintf("ov%d_%s.png", idx, ov.Kind))
-	data := map[string]any{"W": spec.Width, "H": spec.Height, "Brand": brand}
-
-	switch strings.ToLower(ov.Kind) {
-	case "stat_card":
-		data["Value"] = ov.Value
-		data["Label"] = ov.Label
-	case "caption_pill":
-		if ov.Text == "" {
-			return ""
-		}
-		data["Text"] = ov.Text
-	case "stamp":
-		if ov.Text == "" {
-			return ""
-		}
-		data["Text"] = ov.Text
-	case "lower_third":
-		if ov.Name == "" {
-			return ""
-		}
-		data["Name"] = ov.Name
-		data["Handle"] = ov.Handle
-	case "tag_pill":
-		if ov.Text == "" {
-			return ""
-		}
-		data["Text"] = ov.Text
-	default:
-		return ""
+// renderGlassCardScene composites a centered semi-transparent black card
+// (rendered from glass_card.html as a transparent PNG) on top of a Pexels
+// portrait clip.
+func renderGlassCardScene(r *Renderer, spec RenderSpec, scene Scene, rawPath, outPath, workDir string, idx int) error {
+	cardPNG := filepath.Join(workDir, fmt.Sprintf("glass%d.png", idx))
+	data := map[string]any{
+		"W": spec.Width, "H": spec.Height,
+		"Brand":     brandOrDefault(spec.Outro.BrandColor),
+		"Headline":  scene.Headline,
+		"Sub":       scene.Sub,
+		"Body":      scene.Body,
+		"StatValue": scene.StatValue,
+		"StatLabel": scene.StatLabel,
+		"Bullets":   scene.Bullets,
 	}
-
-	if err := r.RenderToPNG(strings.ToLower(ov.Kind), data, spec.Width, spec.Height, png); err != nil {
-		log.Printf("[render] overlay %s failed: %v", ov.Kind, err)
-		return ""
+	if err := r.RenderToPNG("glass_card", data, spec.Width, spec.Height, cardPNG); err != nil {
+		return fmt.Errorf("render glass_card png: %w", err)
 	}
-	return png
+	return encodeStockSceneWithOverlay(rawPath, cardPNG, outPath, spec)
 }
 
-func renderCaptionPill(r *Renderer, spec RenderSpec, text, workDir string, idx int) string {
-	png := filepath.Join(workDir, fmt.Sprintf("pill%d.png", idx))
-	data := map[string]any{"W": spec.Width, "H": spec.Height, "Text": text}
-	if err := r.RenderToPNG("caption_pill", data, spec.Width, spec.Height, png); err != nil {
-		return ""
+// fetchStockClip pulls a single Pexels portrait clip and downloads it under
+// workDir. Used by glass_card and mvp_mockup which both need a background.
+func fetchStockClip(query, workDir, tag string) (string, error) {
+	if strings.TrimSpace(query) == "" {
+		query = "abstract gradient motion"
 	}
-	return png
+	link, err := SearchPortraitVideo(query)
+	if err != nil {
+		return "", fmt.Errorf("pexels %q: %w", query, err)
+	}
+	out := filepath.Join(workDir, tag+".mp4")
+	if err := download(link, out); err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// mockupBgQueries are soft, low-contrast queries that work well behind a phone
+// frame. The agent can override via scene.BgQuery.
+var mockupBgQueries = []string{
+	"abstract gradient motion",
+	"soft blurred bokeh lights",
+	"slow flowing ink water",
+	"dark city night skyline",
+	"warm sun flare bokeh",
+}
+
+func mockupBgQuery(override string) string {
+	if strings.TrimSpace(override) != "" {
+		return override
+	}
+	return mockupBgQueries[rand.Intn(len(mockupBgQueries))]
 }
 
 // encodeStockSceneWithOverlay scales/crops the Pexels clip to the target
@@ -562,34 +574,70 @@ func renderSplitScreen(r *Renderer, spec RenderSpec, scene Scene, outPath, workD
 	return moveFile(stacked, outPath)
 }
 
-// renderMockupScene screenshots the live MVP URL, embeds it into the phone
-// or browser mockup template, and turns the result into a video segment.
-func renderMockupScene(r *Renderer, spec RenderSpec, scene Scene, outPath, workDir string, idx int) error {
-	shotPath := filepath.Join(workDir, fmt.Sprintf("mvp%d.png", idx))
-	// Phone screen aspect: render the source at portrait to get good cropping.
-	if err := r.ScreenshotURL(spec.MVPURL, 720, 1280, 800, shotPath); err != nil {
+// renderMockupScene puts a phone frame on top of a stock clip background.
+// The phone screen content comes from one of:
+//  1. a live screenshot of spec.MVPURL (preferred), OR
+//  2. a screenshot of spec.PublishedLandingHTML rendered to a local file
+//     (fallback when the live URL is broken / blank).
+//
+// We always log when the live screenshot fails so we can see how often the
+// fallback path fires in production.
+func renderMockupScene(r *Renderer, spec RenderSpec, scene Scene, bgClip, outPath, workDir string, idx int) error {
+	shotPath, source, err := captureMockupScreen(r, spec, workDir, idx)
+	if err != nil {
 		return err
 	}
+	log.Printf("[render] mvp_mockup scene %d using screen source=%s", idx, source)
+
 	dataURI, err := PNGAsDataURI(shotPath)
 	if err != nil {
 		return err
 	}
-	frame := strings.ToLower(scene.Frame)
-	tmpl := "phone_mockup"
-	if frame == "browser" {
-		tmpl = "browser_mockup"
-	}
 	scenePNG := filepath.Join(workDir, fmt.Sprintf("mockup%d.png", idx))
+	// urlLabel is shown under the phone — prefer the live MVP URL; fall back
+	// to the published landing page URL only when we actually rendered it.
+	urlLabel := spec.MVPURL
+	if source == "published-html" {
+		urlLabel = "" // we don't have a clean URL to display in this case
+	}
 	data := map[string]any{
 		"W": spec.Width, "H": spec.Height,
 		"Caption":           scene.Caption,
-		"Url":               spec.MVPURL,
+		"Url":               urlLabel,
 		"ScreenshotDataURI": dataURI,
 	}
-	if err := r.RenderToPNG(tmpl, data, spec.Width, spec.Height, scenePNG); err != nil {
+	if err := r.RenderToPNG("phone_mockup", data, spec.Width, spec.Height, scenePNG); err != nil {
 		return err
 	}
-	return encodeStaticImageSegment(scenePNG, outPath, spec.SceneSeconds, spec)
+	return encodeStockSceneWithOverlay(bgClip, scenePNG, outPath, spec)
+}
+
+// captureMockupScreen produces the PNG that goes inside the phone frame and
+// reports which source we used so callers can log it.
+func captureMockupScreen(r *Renderer, spec RenderSpec, workDir string, idx int) (string, string, error) {
+	shotPath := filepath.Join(workDir, fmt.Sprintf("mvp%d.png", idx))
+
+	if spec.MVPURL != "" {
+		if err := r.ScreenshotURL(spec.MVPURL, 720, 1280, 800, shotPath); err == nil {
+			return shotPath, "live-url", nil
+		} else {
+			log.Printf("[video] mvp screenshot failed for %s: %v — falling back to published landing page HTML", spec.MVPURL, err)
+		}
+	}
+
+	if strings.TrimSpace(spec.PublishedLandingHTML) != "" {
+		htmlPath := filepath.Join(workDir, fmt.Sprintf("mvp%d_landing.html", idx))
+		if err := os.WriteFile(htmlPath, []byte(spec.PublishedLandingHTML), 0o644); err != nil {
+			return "", "", fmt.Errorf("write landing html: %w", err)
+		}
+		fileURL := "file://" + htmlPath
+		if err := r.ScreenshotURL(fileURL, 720, 1280, 1500, shotPath); err != nil {
+			return "", "", fmt.Errorf("screenshot published landing html: %w", err)
+		}
+		return shotPath, "published-html", nil
+	}
+
+	return "", "", fmt.Errorf("mvp_mockup: no MVPURL and no PublishedLandingHTML")
 }
 
 // renderIntroScene produces the optional opening card.

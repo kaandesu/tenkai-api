@@ -153,8 +153,12 @@ func CallTwitterAgent(planID, plan, brandingDoc, companyStats, companyID, platfo
 
 // CallVideoAgent sends branding + company stats + campaign brief to the Video
 // Agent and returns its raw JSON (caption, catchphrase, scenes, …).
-// mvpURL is the live deployed URL when one exists; pass "" otherwise.
-func CallVideoAgent(companyID, brandingDoc, companyStats, brief, voice, mvpURL string) (string, error) {
+//   - mvpURL              live deployed URL when one exists; pass "" otherwise.
+//   - requestedScenes     ordered slot list the server has chosen — the agent
+//                         only fills copy, never invents/reorders kinds.
+//                         Each entry is e.g. "stock" or "glass_card[value_prop]".
+//   - hasPublishedLanding hint that a published landing page exists for fallback.
+func CallVideoAgent(companyID, brandingDoc, companyStats, brief, voice, mvpURL string, requestedScenes []string, hasPublishedLanding bool) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
@@ -178,6 +182,15 @@ func CallVideoAgent(companyID, brandingDoc, companyStats, brief, voice, mvpURL s
 	}
 	if mvpURL != "" {
 		input += fmt.Sprintf("AVAILABLE_MVP_URL: %s\n", mvpURL)
+	}
+	if hasPublishedLanding {
+		input += "HAS_PUBLISHED_LANDING: true\n"
+	}
+	if len(requestedScenes) > 0 {
+		input += "REQUESTED_SCENES:\n"
+		for i, s := range requestedScenes {
+			input += fmt.Sprintf("  %d. %s\n", i+1, s)
+		}
 	}
 	input += "\n"
 	if brandingDoc != "" {

@@ -27,6 +27,151 @@ var xfadeKinds = []string{
 	"pixelize", "radial", "hblur",
 }
 
+// sceneSlot is the server's pre-chosen plan for one scene of a reel. The
+// agent gets handed a list of these and fills in the copy; it never picks
+// kinds itself.
+type sceneSlot struct {
+	Kind    string // "stock" | "glass_card" | "split_screen" | "big_number" | "chapter" | "comparison" | "mvp_mockup" | "roadmap"
+	Variant string // only set for glass_card: "value_prop" | "stat" | "checklist" | "headline_sub"
+}
+
+func (s sceneSlot) String() string {
+	if s.Variant != "" {
+		return fmt.Sprintf("%s[%s]", s.Kind, s.Variant)
+	}
+	return s.Kind
+}
+
+// sceneKindWeights drives the random pick. Higher = appears more often. The
+// two workhorses (stock + glass_card) dominate; mvp_mockup is intentionally
+// capped + further gated by a coin flip so it doesn't show up every reel.
+var sceneKindWeights = []struct {
+	Kind   string
+	Weight int
+}{
+	{"stock", 4},
+	{"glass_card", 4},
+	{"split_screen", 2},
+	{"big_number", 2},
+	{"comparison", 2},
+	{"chapter", 1},
+	{"roadmap", 1},
+}
+
+var glassCardVariants = []struct {
+	Name   string
+	Weight int
+}{
+	{"value_prop", 4},
+	{"headline_sub", 3},
+	{"checklist", 2},
+	{"stat", 2},
+}
+
+// pickSceneSlots returns 2–3 unique scene kinds in a deliberately varied
+// order. mvp_mockup is added on top with ~1-in-3 odds when allowed, taking
+// over one of the existing slots so total scene count stays bounded.
+func pickSceneSlots(campaignID int64, allowMockup bool) []sceneSlot {
+	rng := rand.New(rand.NewSource(nowSeed() ^ campaignID))
+
+	count := 2
+	if rng.Intn(3) > 0 { // 2 in 3 reels get 3 scenes
+		count = 3
+	}
+
+	picked := make([]sceneSlot, 0, count)
+	used := map[string]bool{}
+	for len(picked) < count {
+		k := weightedPick(rng, sceneKindWeights)
+		if used[k] {
+			continue
+		}
+		used[k] = true
+		slot := sceneSlot{Kind: k}
+		if k == "glass_card" {
+			slot.Variant = pickGlassVariant(rng)
+		}
+		picked = append(picked, slot)
+	}
+
+	// Roll for mvp_mockup separately so it stays rare even when eligible.
+	if allowMockup && !used["mvp_mockup"] && rng.Intn(3) == 0 {
+		// Replace a random non-mvp slot rather than appending, to keep ≤3 scenes.
+		idx := rng.Intn(len(picked))
+		picked[idx] = sceneSlot{Kind: "mvp_mockup"}
+	}
+
+	rng.Shuffle(len(picked), func(i, j int) { picked[i], picked[j] = picked[j], picked[i] })
+	return picked
+}
+
+func pickGlassVariant(rng *rand.Rand) string {
+	total := 0
+	for _, v := range glassCardVariants {
+		total += v.Weight
+	}
+	pick := rng.Intn(total)
+	for _, v := range glassCardVariants {
+		pick -= v.Weight
+		if pick < 0 {
+			return v.Name
+		}
+	}
+	return glassCardVariants[0].Name
+}
+
+func weightedPick(rng *rand.Rand, options []struct {
+	Kind   string
+	Weight int
+}) string {
+	total := 0
+	for _, o := range options {
+		total += o.Weight
+	}
+	pick := rng.Intn(total)
+	for _, o := range options {
+		pick -= o.Weight
+		if pick < 0 {
+			return o.Kind
+		}
+	}
+	return options[0].Kind
+}
+
+func nowSeed() int64 { return rand.Int63() ^ int64(uuid.New().ID()) }
+
+// alignScenesToSlots forces the agent's scene list to match the server's plan.
+// For each slot we look for a scene of the same kind in the agent output and
+// copy its copy fields into a fresh Scene; if the agent didn't produce one we
+// keep an empty Scene of that kind (the renderer will best-effort it). Any
+// extra/unrequested scenes are dropped.
+func alignScenesToSlots(agentScenes []video.Scene, slots []sceneSlot) []video.Scene {
+	out := make([]video.Scene, len(slots))
+	used := make([]bool, len(agentScenes))
+	for i, slot := range slots {
+		out[i] = video.Scene{Kind: slot.Kind}
+		if slot.Kind == "glass_card" {
+			out[i].CardVariant = slot.Variant
+		}
+		for j, s := range agentScenes {
+			if used[j] {
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(s.Kind), slot.Kind) {
+				merged := s
+				merged.Kind = slot.Kind
+				if slot.Kind == "glass_card" {
+					merged.CardVariant = slot.Variant
+				}
+				out[i] = merged
+				used[j] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
 // shuffleEffects overrides the AI's transition pick with a server-side random
 // choice. LLMs collapse to favorites (slideleft, slideright) no matter the
 // temperature — this guarantees real variety per render. Also flips xfade →
@@ -146,8 +291,27 @@ func generateLinkedInArtifact(db *database.Service, userID, companyID int64, cam
 func enqueueVideo(db *database.Service, userID, companyID int64, campaign models.Campaign, branding, stats, companyIDStr string) {
 	cid := campaign.ID
 	mvpURL := resolveSuccessfulDeploymentLink(db, companyIDStr, userID, companyID)
-	log.Printf("[campaigns] calling video agent for campaign %d (mvp_url=%q)...", campaign.ID, mvpURL)
-	raw, err := a2a.CallVideoAgent(companyIDStr, branding, stats, campaign.Brief, campaign.Voice, mvpURL)
+
+	// Pull the latest published landing page so we can (a) tell the agent that
+	// a fallback exists for mvp_mockup scenes, and (b) hand the worker the raw
+	// HTML to render when the live URL screenshot fails.
+	var publishedHTML string
+	if lp, err := db.GetLatestPublishedLandingPage(companyIDStr, userID); err == nil {
+		publishedHTML = lp.HTML
+	}
+	hasPublished := strings.TrimSpace(publishedHTML) != ""
+
+	// Server picks the scene STRUCTURE deterministically (with randomness) so
+	// the agent can't collapse to the same template every run. The agent only
+	// fills copy for the slots we ask for.
+	slots := pickSceneSlots(campaign.ID, mvpURL != "" || hasPublished)
+	slotStrings := make([]string, len(slots))
+	for i, s := range slots {
+		slotStrings[i] = s.String()
+	}
+	log.Printf("[campaigns] calling video agent for campaign %d (mvp_url=%q, slots=%v)...", campaign.ID, mvpURL, slotStrings)
+
+	raw, err := a2a.CallVideoAgent(companyIDStr, branding, stats, campaign.Brief, campaign.Voice, mvpURL, slotStrings, hasPublished)
 	if err != nil {
 		log.Printf("[campaigns] video agent failed: %v", err)
 		return
@@ -163,6 +327,11 @@ func enqueueVideo(db *database.Service, userID, companyID int64, campaign models
 		log.Printf("[campaigns] video concept has no scenes, skipping")
 		return
 	}
+
+	// Defense in depth: force the scene list to match the slots we requested.
+	// If the agent drifted (wrong kind, missing variant, extra scenes), we
+	// align it back to our plan so unexpected kinds never reach the renderer.
+	concept.Scenes = alignScenesToSlots(concept.Scenes, slots)
 
 	companyName := campaign.Name
 	if company, err := db.GetCompanyByIDPublic(companyID); err == nil && company.Name != "" {
@@ -191,6 +360,7 @@ func enqueueVideo(db *database.Service, userID, companyID int64, campaign models
 		Intro:        concept.Intro,
 		Composition:  concept.Composition,
 		MVPURL:       mvpURL,
+		PublishedLandingHTML: publishedHTML,
 	}
 	specJSON, _ := json.Marshal(spec)
 

@@ -1,0 +1,43 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;padding:0;width:{{.W}}px;height:{{.H}}px;background:transparent;
+    font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#fff;}
+  body{display:flex;align-items:center;justify-content:center;}
+  .card{
+    width:84%;max-width:880px;
+    background:rgba(8,8,10,0.66);
+    border:1px solid rgba(255,255,255,0.08);
+    border-radius:36px;
+    padding:64px 56px;
+    box-sizing:border-box;
+    backdrop-filter:blur(18px);
+    -webkit-backdrop-filter:blur(18px);
+    box-shadow:0 28px 80px rgba(0,0,0,0.55);
+    text-align:left;
+  }
+  .headline{font-size:64px;font-weight:800;line-height:1.08;letter-spacing:-0.02em;}
+  .sub{font-size:34px;font-weight:500;line-height:1.3;opacity:0.86;margin-top:18px;}
+  .body{font-size:42px;font-weight:600;line-height:1.28;letter-spacing:-0.01em;}
+  .stat{display:flex;align-items:baseline;gap:18px;margin-top:28px;}
+  .stat .v{font-size:108px;font-weight:800;letter-spacing:-0.03em;color:{{.Brand}};line-height:1;}
+  .stat .l{font-size:30px;font-weight:600;opacity:0.85;}
+  ul.bullets{list-style:none;padding:0;margin:28px 0 0;}
+  ul.bullets li{font-size:34px;font-weight:600;line-height:1.4;display:flex;align-items:flex-start;gap:18px;margin-top:14px;}
+  ul.bullets li:first-child{margin-top:0;}
+  ul.bullets li::before{
+    content:"";display:inline-block;flex:0 0 auto;
+    width:22px;height:22px;border-radius:7px;margin-top:12px;
+    background:{{.Brand}};
+    box-shadow:0 0 0 4px rgba(255,255,255,0.08);
+  }
+  .gap{height:24px;}
+</style></head>
+<body>
+  <div class="card">
+    {{if .Headline}}<div class="headline">{{.Headline}}</div>{{end}}
+    {{if and .Headline .Sub}}<div class="sub">{{.Sub}}</div>{{else if .Sub}}<div class="sub">{{.Sub}}</div>{{end}}
+    {{if .Body}}{{if .Headline}}<div class="gap"></div>{{end}}<div class="body">{{.Body}}</div>{{end}}
+    {{if .StatValue}}<div class="stat"><div class="v">{{.StatValue}}</div><div class="l">{{.StatLabel}}</div></div>{{end}}
+    {{if .Bullets}}<ul class="bullets">{{range .Bullets}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  </div>
+</body></html>

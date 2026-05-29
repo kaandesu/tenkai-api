@@ -2,11 +2,16 @@ package video
 
 // Scene is one segment of the video. The "kind" decides what gets rendered:
 //
-//   stock         — Pexels portrait clip + optional caption pill + optional overlay
+//   stock         — Pexels portrait clip + scene.Text overlay (no pill/badge)
+//   glass_card    — Pexels portrait clip + centered semi-transparent black
+//                   card with real value-prop copy (variant decides layout)
+//   split_screen  — two Pexels clips stacked vertically with top/bottom text
 //   big_number    — full-frame HTML stat ("98%" / "10,000")
 //   chapter       — full-frame chapter divider
 //   comparison    — full-frame before/after card
-//   mvp_mockup    — live MVP screenshot wrapped in a phone or browser frame
+//   mvp_mockup    — phone frame over a stock clip; the screen shows a live
+//                   MVP screenshot OR (fallback) the last published landing
+//                   page HTML rendered to PNG
 //   roadmap       — full-frame vertical timeline
 //
 // Every field is optional; the renderer only uses what's relevant to the kind.
@@ -15,14 +20,11 @@ type Scene struct {
 	SearchQuery string `json:"search_query,omitempty"`
 	Text        string `json:"text,omitempty"`
 
-	// Optional HTML overlay composited on top of a "stock" scene clip.
-	Overlay *SceneOverlay `json:"overlay,omitempty"`
-
 	// big_number
 	Value   string `json:"value,omitempty"`
 	Caption string `json:"caption,omitempty"`
 
-	// chapter
+	// chapter / shared
 	Num   string `json:"num,omitempty"`
 	Title string `json:"title,omitempty"`
 	Sub   string `json:"sub,omitempty"`
@@ -33,27 +35,27 @@ type Scene struct {
 	AfterLabel  string `json:"after_label,omitempty"`
 	AfterValue  string `json:"after_value,omitempty"`
 
-	// mvp_mockup
-	Frame string `json:"frame,omitempty"` // "phone" or "browser"
+	// mvp_mockup (Frame retained for backward-compat with existing specs but
+	// the renderer always uses the phone frame now).
+	Frame string `json:"frame,omitempty"`
 
 	// roadmap
 	Items []RoadmapItem `json:"items,omitempty"`
 
-	// split_screen — two Pexels clips stacked vertically (1080x960 each).
+	// split_screen
 	TopQuery    string `json:"top_query,omitempty"`
 	TopText     string `json:"top_text,omitempty"`
 	BottomQuery string `json:"bottom_query,omitempty"`
 	BottomText  string `json:"bottom_text,omitempty"`
-}
 
-type SceneOverlay struct {
-	// "caption_pill" | "stat_card" | "stamp" | "lower_third" | "tag_pill"
-	Kind   string `json:"kind"`
-	Text   string `json:"text,omitempty"`
-	Value  string `json:"value,omitempty"`
-	Label  string `json:"label,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Handle string `json:"handle,omitempty"`
+	// glass_card
+	CardVariant string   `json:"card_variant,omitempty"` // "value_prop" | "stat" | "checklist" | "headline_sub"
+	BgQuery     string   `json:"bg_query,omitempty"`     // Pexels query for the background clip
+	Headline    string   `json:"headline,omitempty"`
+	Body        string   `json:"body,omitempty"`     // long value-prop sentence (1-2 lines)
+	StatValue   string   `json:"stat_value,omitempty"`
+	StatLabel   string   `json:"stat_label,omitempty"`
+	Bullets     []string `json:"bullets,omitempty"`
 }
 
 type RoadmapItem struct {
@@ -91,6 +93,11 @@ type RenderSpec struct {
 	Intro        *IntroScene  `json:"intro,omitempty"`        // optional opening card prepended to scenes
 	Composition  *Composition `json:"composition,omitempty"`  // optional full-video composition tricks
 	MVPURL       string       `json:"mvp_url,omitempty"`      // available deployment / landing URL (mvp_mockup scenes use it)
+
+	// PublishedLandingHTML is the raw HTML of the latest published landing page
+	// for this company. Used as a fallback when MVPURL screenshot fails — the
+	// worker writes it to a temp file and screenshots it locally.
+	PublishedLandingHTML string `json:"published_landing_html,omitempty"`
 }
 
 // IntroScene is an optional opening card prepended before the stock scenes.
@@ -101,10 +108,10 @@ type IntroScene struct {
 	Seconds float64 `json:"seconds,omitempty"`
 }
 
-// Composition holds full-video toggles.
+// Composition holds full-video toggles. (The legacy Badge field is gone — the
+// brand frame no longer renders a marketing badge.)
 type Composition struct {
-	BrandFrame bool   `json:"brand_frame,omitempty"`
-	Badge      string `json:"badge,omitempty"` // small label in the brand frame top-left, e.g. "BUILD LOG"
+	BrandFrame bool `json:"brand_frame,omitempty"`
 }
 
 // AgentConcept is the JSON returned by the Video Agent.
