@@ -2,6 +2,7 @@ package landing
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -108,9 +109,31 @@ func RunLandingPageGeneration(db *database.Service, agentCfg *config.AgentsConfi
 	// FIXME: i dont use the design doc here
 	designDoc = "\n===DESIGN DOC DOESNT EXIST, REFER TO BRANDING IF YOU NEED ===\n"
 
+	// Build a rich context for the orchestrator: stored onboarding idea + founder
+	// preferences + the specific request from this generation call.
+	var contextParts []string
+	if docErr == nil {
+		if companyDoc.CompanyIdea != "" {
+			contextParts = append(contextParts, "## Company Background\n"+companyDoc.CompanyIdea)
+		}
+		if companyDoc.PreferenceDoc != "" {
+			contextParts = append(contextParts, "## Founder Preferences\n"+companyDoc.PreferenceDoc)
+		}
+	}
+	if idea != "" {
+		contextParts = append(contextParts, "## Landing Page Request\n"+idea)
+	}
+	contextForOrchestrator := idea
+	if len(contextParts) > 0 {
+		contextForOrchestrator = strings.Join(contextParts, "\n\n")
+	}
+
 	debugLog.WriteString("======== IDEA FROM REQUEST ========\n")
 	debugLog.WriteString(idea)
 	debugLog.WriteString("\n======== END IDEA ========\n\n")
+	debugLog.WriteString("======== FULL ORCHESTRATOR CONTEXT ========\n")
+	debugLog.WriteString(contextForOrchestrator)
+	debugLog.WriteString("\n======== END ORCHESTRATOR CONTEXT ========\n\n")
 
 	if brandingDoc != "" {
 		debugLog.WriteString("======== BRANDING DOC ========\n")
@@ -118,18 +141,26 @@ func RunLandingPageGeneration(db *database.Service, agentCfg *config.AgentsConfi
 		debugLog.WriteString("\n======== END BRANDING DOC ========\n\n")
 	}
 
+	// Hash branding + full context to detect when the plan needs regenerating.
+	hashBytes := sha256.Sum256([]byte(brandingDoc + contextForOrchestrator))
+	cacheHash := fmt.Sprintf("%x", hashBytes)
+
 	var plan string
 	cachedPlan, planErr := db.GetAgentPlan(companyIDStr, userID, "landing_page")
-	if planErr == nil {
-		log.Printf("[landing] id=%d step 1/3 — using cached plan (%d chars)", lpID, len(cachedPlan.Plan))
+	if planErr == nil && cachedPlan.ContextHash == cacheHash {
+		log.Printf("[landing] id=%d step 1/3 — context unchanged, reusing cached plan (%d chars)", lpID, len(cachedPlan.Plan))
 		plan = cachedPlan.Plan
-		debugLog.WriteString("======== CACHED ORCHESTRATOR PLAN ========\n")
+		debugLog.WriteString("======== CACHED ORCHESTRATOR PLAN (hash match) ========\n")
 		debugLog.WriteString(plan)
 		debugLog.WriteString("\n======== END PLAN ========\n\n")
 	} else {
-		log.Printf("[landing] id=%d step 1/3 — calling orchestrator to build landing page plan...", lpID)
+		if planErr == nil {
+			log.Printf("[landing] id=%d step 1/3 — context changed, regenerating plan...", lpID)
+		} else {
+			log.Printf("[landing] id=%d step 1/3 — no cached plan, calling orchestrator...", lpID)
+		}
 		var orchErr error
-		plan, orchErr = a2a.CallOrchestrator("landing_page", idea, brandingDoc)
+		plan, orchErr = a2a.CallOrchestrator("landing_page", contextForOrchestrator, brandingDoc)
 		if orchErr != nil {
 			fail("orchestrator failed", orchErr)
 			return
@@ -138,16 +169,10 @@ func RunLandingPageGeneration(db *database.Service, agentCfg *config.AgentsConfi
 		debugLog.WriteString("======== ORCHESTRATOR PLAN ========\n")
 		debugLog.WriteString(plan)
 		debugLog.WriteString("\n======== END PLAN ========\n\n")
-		agentPlan := &models.AgentPlan{
-			UserID:    userID,
-			CompanyID: companyID,
-			Type:      "landing_page",
-			Plan:      plan,
-		}
-		if err := db.CreateAgentPlan(agentPlan); err != nil {
+		if err := db.UpsertAgentPlan(companyIDStr, userID, "landing_page", plan, cacheHash); err != nil {
 			log.Printf("[landing] id=%d warning: failed to cache plan: %v", lpID, err)
 		} else {
-			log.Printf("[landing] id=%d plan created and cached (id=%d)", lpID, agentPlan.ID)
+			log.Printf("[landing] id=%d plan cached with hash %s", lpID, cacheHash[:8])
 		}
 	}
 
