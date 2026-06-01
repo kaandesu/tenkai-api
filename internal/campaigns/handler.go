@@ -178,10 +178,11 @@ func MarkArtifactPublished(db *database.Service) gin.HandlerFunc {
 
 const briefInstructions = `You are a brand strategist helping a startup founder set up a social media campaign.
 
-Given company context and an optional direction from the founder, propose a campaign voice and brief.
+Given company context and an optional direction from the founder, propose a campaign direction, voice, and brief. If the founder did not provide a direction, invent a strong, specific one based on the company context.
 
 Output ONLY this JSON object — no markdown fences, no preamble:
 {
+  "direction": "a short strategic angle for this campaign (1 sentence, e.g. 'Push waitlist signups from builders who care about speed')",
   "voice": "a short description of the tone/voice for this campaign (1 sentence, e.g. 'Confident, founder-led, building-in-public with a touch of humor')",
   "brief": "a concrete 2-3 sentence campaign brief: what to emphasize, the angle, and the goal"
 }`
@@ -191,8 +192,9 @@ type briefBody struct {
 }
 
 type briefResult struct {
-	Voice string `json:"voice"`
-	Brief string `json:"brief"`
+	Direction string `json:"direction"`
+	Voice     string `json:"voice"`
+	Brief     string `json:"brief"`
 }
 
 // GenerateBrief returns an AI-suggested voice + brief for the campaign wizard.

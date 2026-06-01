@@ -94,12 +94,14 @@ func pickSceneSlots(campaignID int64, allowMockup bool) []sceneSlot {
 		picked = append(picked, slot)
 	}
 
-	// Roll for mvp_mockup separately so it stays rare even when eligible.
-	if allowMockup && !used["mvp_mockup"] && rng.Intn(3) == 0 {
-		// Replace a random non-mvp slot rather than appending, to keep ≤3 scenes.
-		idx := rng.Intn(len(picked))
-		picked[idx] = sceneSlot{Kind: "mvp_mockup"}
-	}
+	// mvp_mockup temporarily disabled — the phone-frame mockup looks bad right
+	// now. Leaving the code in place so it's a one-line revert when we fix it.
+	_ = allowMockup
+	// if allowMockup && !used["mvp_mockup"] && rng.Intn(3) == 0 {
+	// 	// Replace a random non-mvp slot rather than appending, to keep ≤3 scenes.
+	// 	idx := rng.Intn(len(picked))
+	// 	picked[idx] = sceneSlot{Kind: "mvp_mockup"}
+	// }
 
 	rng.Shuffle(len(picked), func(i, j int) { picked[i], picked[j] = picked[j], picked[i] })
 	return picked
@@ -288,8 +290,63 @@ func generateLinkedInArtifact(db *database.Service, userID, companyID int64, cam
 	})
 }
 
+// enqueueVideo creates a shared video artifact (targeting tiktok + instagram)
+// and renders it. Used by the campaign path; runs inside dispatchCampaign's
+// goroutine so it can block.
 func enqueueVideo(db *database.Service, userID, companyID int64, campaign models.Campaign, branding, stats, companyIDStr string) {
+	platforms := []string{"tiktok", "instagram"}
+	artifactID, err := createVideoArtifact(db, userID, companyID, campaign, platforms)
+	if err != nil {
+		log.Printf("[campaigns] failed to create video artifact: %v", err)
+		return
+	}
+	renderVideo(db, userID, companyID, campaign, branding, stats, companyIDStr, artifactID, platforms)
+}
+
+// StartOneOffVideo creates a queued video artifact for a single platform and
+// returns its id immediately, then renders it in the background. The caller
+// (one-off endpoint) returns the id so the frontend poller can track it.
+func StartOneOffVideo(db *database.Service, userID, companyID int64, campaign models.Campaign, platform string) (int64, error) {
+	platforms := []string{platform}
+	artifactID, err := createVideoArtifact(db, userID, companyID, campaign, platforms)
+	if err != nil {
+		return 0, err
+	}
+	go func() {
+		companyIDStr := fmt.Sprintf("%d", companyID)
+		branding, stats := gatherContext(db, companyIDStr, userID)
+		renderVideo(db, userID, companyID, campaign, branding, stats, companyIDStr, artifactID, platforms)
+	}()
+	return artifactID, nil
+}
+
+// createVideoArtifact inserts a queued video artifact synchronously and returns
+// its id. The heavy agent call + render job happen later in renderVideo.
+func createVideoArtifact(db *database.Service, userID, companyID int64, campaign models.Campaign, platforms []string) (int64, error) {
 	cid := campaign.ID
+	primary := "tiktok"
+	if len(platforms) > 0 {
+		primary = platforms[0]
+	}
+	artifact := &models.SocialArtifact{
+		UserID:     userID,
+		CompanyID:  companyID,
+		CampaignID: &cid,
+		Platform:   primary,
+		Type:       "video",
+		Status:     "queued",
+		Meta:       models.JSONB(mustJSON(map[string]any{"platforms": platforms})),
+	}
+	if err := db.CreateSocialArtifact(artifact); err != nil {
+		return 0, err
+	}
+	return artifact.ID, nil
+}
+
+// renderVideo runs the video agent, builds the render spec, attaches it to the
+// already-created artifact, and enqueues a render job. Marks the artifact failed
+// on any error. Blocking — callers control whether it runs in a goroutine.
+func renderVideo(db *database.Service, userID, companyID int64, campaign models.Campaign, branding, stats, companyIDStr string, artifactID int64, platforms []string) {
 	mvpURL := resolveSuccessfulDeploymentLink(db, companyIDStr, userID, companyID)
 
 	// Pull the latest published landing page so we can (a) tell the agent that
@@ -314,6 +371,7 @@ func enqueueVideo(db *database.Service, userID, companyID int64, campaign models
 	raw, err := a2a.CallVideoAgent(companyIDStr, branding, stats, campaign.Brief, campaign.Voice, mvpURL, slotStrings, hasPublished)
 	if err != nil {
 		log.Printf("[campaigns] video agent failed: %v", err)
+		_ = db.UpdateSocialArtifact(artifactID, map[string]any{"status": "failed"})
 		return
 	}
 	log.Printf("[campaigns] video agent responded (%d chars)", len(raw))
@@ -321,10 +379,12 @@ func enqueueVideo(db *database.Service, userID, companyID int64, campaign models
 	var concept video.AgentConcept
 	if err := json.Unmarshal([]byte(stripFences(raw)), &concept); err != nil {
 		log.Printf("[campaigns] video concept parse failed: %v (raw=%.200s)", err, raw)
+		_ = db.UpdateSocialArtifact(artifactID, map[string]any{"status": "failed"})
 		return
 	}
 	if len(concept.Scenes) == 0 {
-		log.Printf("[campaigns] video concept has no scenes, skipping")
+		log.Printf("[campaigns] video concept has no scenes, marking failed")
+		_ = db.UpdateSocialArtifact(artifactID, map[string]any{"status": "failed"})
 		return
 	}
 
@@ -364,24 +424,15 @@ func enqueueVideo(db *database.Service, userID, companyID int64, campaign models
 	}
 	specJSON, _ := json.Marshal(spec)
 
-	artifact := &models.SocialArtifact{
-		UserID:     userID,
-		CompanyID:  companyID,
-		CampaignID: &cid,
-		Platform:   "tiktok", // shared video; target platforms in meta
-		Type:       "video",
-		Caption:    concept.Caption,
-		Status:     "queued",
-		Meta:       models.JSONB(mustJSON(map[string]any{"platforms": []string{"tiktok", "instagram"}, "scenes": concept.Scenes, "catchphrase": concept.Catchphrase})),
-	}
-	if err := db.CreateSocialArtifact(artifact); err != nil {
-		log.Printf("[campaigns] failed to create video artifact: %v", err)
-		return
-	}
+	// Attach the generated copy/scenes to the already-created artifact.
+	_ = db.UpdateSocialArtifact(artifactID, map[string]any{
+		"caption": concept.Caption,
+		"meta":    models.JSONB(mustJSON(map[string]any{"platforms": platforms, "scenes": concept.Scenes, "catchphrase": concept.Catchphrase})),
+	})
 
 	job := &models.RenderJob{
 		ID:         uuid.New().String(),
-		ArtifactID: artifact.ID,
+		ArtifactID: artifactID,
 		CompanyID:  companyID,
 		Status:     "queued",
 		Spec:       models.JSONB(specJSON),
@@ -389,10 +440,10 @@ func enqueueVideo(db *database.Service, userID, companyID int64, campaign models
 	}
 	if err := db.CreateRenderJob(job); err != nil {
 		log.Printf("[campaigns] failed to enqueue render job: %v", err)
-		_ = db.UpdateSocialArtifact(artifact.ID, map[string]any{"status": "failed"})
+		_ = db.UpdateSocialArtifact(artifactID, map[string]any{"status": "failed"})
 		return
 	}
-	log.Printf("[campaigns] enqueued render job %s for artifact %d (company=%d)", job.ID, artifact.ID, companyID)
+	log.Printf("[campaigns] enqueued render job %s for artifact %d (company=%d)", job.ID, artifactID, companyID)
 }
 
 func mustJSON(v any) []byte {
