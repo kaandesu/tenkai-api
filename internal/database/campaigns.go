@@ -107,7 +107,7 @@ func (s *Service) CreateSocialArtifact(a *models.SocialArtifact) error {
 
 func (s *Service) GetSocialArtifactsByCompany(companyID string, userID int64, campaignID, platform string) ([]models.SocialArtifact, error) {
 	var artifacts []models.SocialArtifact
-	q := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID)
+	q := s.DB.Where("company_id = ? AND user_id = ? AND status IN (?)", companyID, userID, []string{"completed", "rendering"})
 	if campaignID != "" {
 		q = q.Where("campaign_id = ?", campaignID)
 	}
@@ -183,6 +183,24 @@ func (s *Service) CompleteRenderJob(jobID string) error {
 			"status":       "completed",
 			"completed_at": now,
 		}).Error
+}
+
+// TimeoutStaleRenderJobs marks in_progress jobs that have been running longer
+// than the given duration as failed, and sets their artifact status to failed too.
+func (s *Service) TimeoutStaleRenderJobs(olderThan time.Duration) (int64, error) {
+	cutoff := time.Now().Add(-olderThan)
+	res := s.DB.Exec(`
+		UPDATE render_jobs SET status = 'failed', error_msg = 'render timeout'
+		WHERE status = 'in_progress' AND claimed_at < ?`, cutoff)
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	if res.RowsAffected > 0 {
+		s.DB.Exec(`
+			UPDATE social_artifacts SET status = 'failed'
+			WHERE status = 'rendering' AND updated_at < ?`, cutoff)
+	}
+	return res.RowsAffected, nil
 }
 
 // FailRenderJob marks the job failed and records the error, incrementing the retry count.

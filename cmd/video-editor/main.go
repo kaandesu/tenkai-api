@@ -46,7 +46,15 @@ func main() {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
+	const renderTimeout = 5 * time.Minute
+
 	for range ticker.C {
+		if n, err := db.TimeoutStaleRenderJobs(renderTimeout); err != nil {
+			log.Printf("[video-editor] timeout reaper error: %v", err)
+		} else if n > 0 {
+			log.Printf("[video-editor] timed out %d stale job(s)", n)
+		}
+
 		for {
 			job, err := db.ClaimRenderJob(workerID)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
