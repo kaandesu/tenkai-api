@@ -172,6 +172,16 @@ func HandleWebSocket(db *database.Service, agentCfg *config.AgentsConfig, appCfg
 				}
 			})
 
+			// Inject open-agent-view callback so open_agent_view can stream a
+			// <cmd> tag. Frontend detects it, hides it, navigates to /workspace,
+			// focuses the agent, selects the tab/platform, and closes the sidebar.
+			ctx = context.WithValue(ctx, openViewFnKey{}, func(agent, tab, platform string) {
+				cmd := fmt.Sprintf(`<cmd>{"action":"open_agent_view","agent":"%s","tab":"%s","platform":"%s"}</cmd>`, agent, tab, platform)
+				if err := writeJSON(ServerMessage{Type: MsgTypeStreamDelta, Content: cmd}); err != nil {
+					log.Printf("[chat] open_agent_view cmd write error: %v", err)
+				}
+			})
+
 			// Run agent with streaming
 			assistantContent, err := runAgentStreamed(ctx, db, user.ID, company.ID, company.Name, agentCfg, appCfg, writeJSON)
 			if err != nil {

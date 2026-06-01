@@ -24,6 +24,11 @@ type navigateFnKey struct{}
 // inject an <idea_update> tag into the stream for the frontend to live-apply.
 type ideaUpdateFnKey struct{}
 
+// openViewFnKey is the context key for the open-agent-view callback. The
+// open_agent_view tool calls it so the handler can inject an <cmd> tag that
+// navigates to /workspace, focuses an agent, and selects a tab/platform.
+type openViewFnKey struct{}
+
 // Lightweight response types — omit large fields (HTML, base64) from what the LLM sees.
 
 type CompanyInfo struct {
@@ -143,6 +148,18 @@ type UpdateScheduleResult struct {
 type NavigateResult struct {
 	Route  string `json:"route"`
 	PageID string `json:"page_id"`
+}
+
+type OpenAgentViewArgs struct {
+	Agent    string `json:"agent" jsonschema:"enum=developer,enum=fullstack,enum=social,enum=ceo"`
+	Tab      string `json:"tab,omitempty" jsonschema:"enum=apps,enum=campaigns,enum=library,enum=panel,enum=roadmap"`
+	Platform string `json:"platform,omitempty" jsonschema:"enum=x,enum=tiktok,enum=instagram,enum=linkedin"`
+}
+
+type OpenAgentViewResult struct {
+	Agent    string `json:"agent"`
+	Tab      string `json:"tab"`
+	Platform string `json:"platform"`
 }
 
 // Named arg types — required because invopop/jsonschema panics on anonymous non-empty structs.
@@ -609,6 +626,23 @@ func BuildChatTools(db *database.Service, userID, companyID int64, agentCfg *con
 					fn(route)
 				}
 				return NavigateResult{Route: route, PageID: args.PageID}, nil
+			},
+		),
+
+		agents.NewFunctionTool(
+			"open_agent_view",
+			"Open an agent's focused view in the Workspace and select a tab. Use this when the user wants to SEE or WORK ON something an agent owns — it navigates to /workspace, opens that agent full-screen, and closes the left sidebar.\n"+
+				"agent options and what their focused view shows:\n"+
+				"- 'social' (Social Media Agent): tabs 'apps' (the X/TikTok/Instagram/LinkedIn app views — pass a 'platform' to drill into one), 'campaigns' (create/run campaigns), 'library' (all generated videos/images). Use for 'create a campaign', 'show my videos', 'open tiktok', 'social posts'.\n"+
+				"- 'developer' (Developer Agent): generated landing pages + the generate-landing-page button. Use for 'show my landing pages', 'build a landing page'.\n"+
+				"- 'fullstack' (FullStack Agent): MVP build progress, deployment, and tickets/issues. Use for 'how's the MVP', 'show the build'.\n"+
+				"- 'ceo' (CEO Assistant): tabs 'panel' and 'roadmap'.\n"+
+				"Only set 'tab'/'platform' values that belong to the chosen agent. Prefer this over navigate_to_page when the intent is to view/act on an agent's work.",
+			func(ctx context.Context, args OpenAgentViewArgs) (OpenAgentViewResult, error) {
+				if fn, ok := ctx.Value(openViewFnKey{}).(func(string, string, string)); ok {
+					fn(args.Agent, args.Tab, args.Platform)
+				}
+				return OpenAgentViewResult{Agent: args.Agent, Tab: args.Tab, Platform: args.Platform}, nil
 			},
 		),
 	}
