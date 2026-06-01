@@ -13,7 +13,6 @@ import (
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/a2aproject/a2a-go/a2asrv/eventqueue"
 	"github.com/nlpodyssey/openai-agents-go/agents"
-	"github.com/openai/openai-go/v2/packages/param"
 )
 
 const VideoAgentPort = 9095
@@ -172,9 +171,10 @@ func StartVideoAgent(cfg *config.AgentConfig) {
 		WithModel(model)
 	// High temperature + top_p so copy varies between runs even though the
 	// server picks the scene structure deterministically.
-	videoAgent.ModelSettings.Temperature = param.NewOpt(1.15)
-	videoAgent.ModelSettings.TopP = param.NewOpt(0.95)
-	videoAgent.ModelSettings.PresencePenalty = param.NewOpt(0.5)
+	// DONT UNCOMMENT
+	// videoAgent.ModelSettings.Temperature = param.NewOpt(1.15)
+	// videoAgent.ModelSettings.TopP = param.NewOpt(0.95)
+	// videoAgent.ModelSettings.PresencePenalty = param.NewOpt(0.5)
 
 	executor := &videoExecutor{agent: videoAgent}
 

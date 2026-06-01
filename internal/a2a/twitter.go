@@ -92,7 +92,11 @@ func (e *twitterExecutor) Execute(ctx context.Context, reqCtx *a2asrv.RequestCon
 	log.Printf("[twitter-agent] received request (plan_id=%q, company_id=%q, platform=%q, day=%s, branding=%d chars, stats=%d chars, plan=%d chars)",
 		planID, companyID, platform, dayNumber, len(brandingDoc), len(companyStats), len(plan))
 
-	agentInput := fmt.Sprintf("PLATFORM: %s\nDAY_NUMBER: %s\n\n", platform, dayNumber)
+	agentInput := fmt.Sprintf("PLATFORM: %s\n", platform)
+	if dayNumber != "" {
+		agentInput += fmt.Sprintf("DAY_NUMBER: %s\n", dayNumber)
+	}
+	agentInput += "\n"
 	if brandingDoc != "" {
 		agentInput += fmt.Sprintf("---BRANDING---\n%s\n\n", brandingDoc)
 	}

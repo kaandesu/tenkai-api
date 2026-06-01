@@ -123,7 +123,10 @@ func CallTwitterAgent(planID, plan, brandingDoc, companyStats, companyID, platfo
 		return "", fmt.Errorf("create twitter agent client: %w", err)
 	}
 
-	input := fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\nPLATFORM:%s\nDAY_NUMBER:%s\n", planID, companyID, platform, dayNumber)
+	input := fmt.Sprintf("PLAN_ID:%s\nCOMPANY_ID:%s\nPLATFORM:%s\n", planID, companyID, platform)
+	if dayNumber != "" {
+		input += fmt.Sprintf("DAY_NUMBER:%s\n", dayNumber)
+	}
 	if brandingDoc != "" {
 		input += fmt.Sprintf("---BRANDING---\n%s\n", brandingDoc)
 	}
@@ -132,7 +135,7 @@ func CallTwitterAgent(planID, plan, brandingDoc, companyStats, companyID, platfo
 	}
 	input += fmt.Sprintf("---PLAN---\n%s", plan)
 
-	log.Printf("[a2a] sending twitter post request (plan_id=%s, company_id=%s, day=%s, %d chars total)", planID, companyID, dayNumber, len(input))
+	log.Printf("[a2a] sending twitter post request (plan_id=%s, company_id=%s, %d chars total)", planID, companyID, len(input))
 
 	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: input})
 	resp, err := client.SendMessage(ctx, &a2a.MessageSendParams{Message: msg})
