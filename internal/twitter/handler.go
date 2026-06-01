@@ -166,13 +166,6 @@ func runTwitterPipeline(db *database.Service, agentCfg *config.AgentsConfig, use
 		return
 	}
 
-	// Day number = how many twitter posts exist for this company (including the current one)
-	existingCount, countErr := db.CountTwitterPostsByCompany(companyIDStr, userID)
-	if countErr != nil {
-		existingCount = 1
-	}
-	dayNumber := fmt.Sprintf("%d", existingCount)
-
 	var brandingDoc, companyContext string
 	var docPtr *models.CompanyDoc
 	companyDoc, docErr := db.GetCompanyDoc(companyIDStr, userID)
@@ -218,8 +211,8 @@ func runTwitterPipeline(db *database.Service, agentCfg *config.AgentsConfig, use
 	}
 
 	planID := uuid.New().String()
-	log.Printf("[twitter] id=%d calling twitter agent (plan_id=%s, day=%s)...", postID, planID, dayNumber)
-	rawJSON, agentErr := a2a.CallTwitterAgent(planID, plan, brandingDoc, statsBlock, companyIDStr, "twitter", dayNumber)
+	log.Printf("[twitter] id=%d calling twitter agent (plan_id=%s)...", postID, planID)
+	rawJSON, agentErr := a2a.CallTwitterAgent(planID, plan, brandingDoc, statsBlock, companyIDStr, "twitter", "")
 	if agentErr != nil {
 		fail("twitter agent failed", agentErr)
 		return

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"founders-toolkit-api/internal/a2a"
 	"founders-toolkit-api/internal/actions"
+	"founders-toolkit-api/internal/campaigns"
 	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/models"
@@ -324,12 +325,6 @@ func runTwitterPipeline(db *database.Service, agentCfg *config.AgentsConfig, use
 		return
 	}
 
-	existingCount, countErr := db.CountTwitterPostsByCompany(companyIDStr, userID)
-	if countErr != nil {
-		existingCount = 1
-	}
-	dayNumber := fmt.Sprintf("%d", existingCount)
-
 	var brandingDoc, companyContext string
 	var docPtr *models.CompanyDoc
 	companyDoc, docErr := db.GetCompanyDoc(companyIDStr, userID)
@@ -363,8 +358,8 @@ func runTwitterPipeline(db *database.Service, agentCfg *config.AgentsConfig, use
 	}
 
 	planID := uuid.New().String()
-	log.Printf("%s calling social agent (day=%s)...", tag, dayNumber)
-	rawJSON, err := a2a.CallSocialAgent(planID, plan, brandingDoc, statsBlock, companyIDStr, "twitter", dayNumber)
+	log.Printf("%s calling social agent...", tag)
+	rawJSON, err := a2a.CallSocialAgent(planID, plan, brandingDoc, statsBlock, companyIDStr, "twitter", "")
 	if err != nil {
 		fail("social agent failed", err)
 		return
@@ -457,6 +452,30 @@ func GenerateSocialMediaPost(db *database.Service, agentCfg *config.AgentsConfig
 			return
 		}
 
+		// Video platforms (tiktok/instagram) generate a real rendered video
+		// artifact via the campaign pipeline, grouped under the company's
+		// invisible one-off campaign. This is what the artifact poller expects —
+		// previously these fell through to the text pipeline and never produced
+		// an artifact, so the optimistic placeholder vanished.
+		switch platform {
+		case "tiktok", "instagram":
+			campaign, err := db.GetOrCreateOneOffCampaign(company.ID, user.ID, platform, oneOffVoice)
+			if err != nil {
+				log.Printf("[social] failed to resolve one-off campaign: %v", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to start generation"})
+				return
+			}
+			artifactID, err := campaigns.StartOneOffVideo(db, user.ID, company.ID, campaign, platform)
+			if err != nil {
+				log.Printf("[social] failed to start one-off video: %v", err)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to start generation"})
+				return
+			}
+			log.Printf("[social] one-off video artifact id=%d company=%s platform=%s queued", artifactID, companyID, platform)
+			c.JSON(http.StatusAccepted, gin.H{"id": artifactID, "status": "queued", "platform": platform})
+			return
+		}
+
 		post := &models.SocialMediaPost{
 			UserID:    user.ID,
 			CompanyID: company.ID,
@@ -480,6 +499,10 @@ func GenerateSocialMediaPost(db *database.Service, agentCfg *config.AgentsConfig
 		}
 	}
 }
+
+// oneOffVoice is the neutral default voice for the invisible one-off campaign —
+// deliberately not the building-in-public campaign default.
+const oneOffVoice = "Clear, authentic founder voice."
 
 // ListPlatformPosts handles GET /companies/:id/social-media/:media.
 func ListPlatformPosts(db *database.Service) gin.HandlerFunc {

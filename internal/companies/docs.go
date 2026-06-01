@@ -222,3 +222,34 @@ func UpdatePreferenceDoc(db *database.Service) gin.HandlerFunc {
 		response.Respond(c, http.StatusOK, "Preference doc updated successfully", nil)
 	}
 }
+
+// UpdateSetupStep persists the user's progress through the guided post-onboarding
+// routine (intro → ideation → branding → roadmap → completed). The value is an
+// opaque string owned by the frontend guided-setup state machine.
+func UpdateSetupStep(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		_u, _ := c.Get("user")
+		user := _u.(models.User)
+
+		companyID := c.Param("id")
+
+		var body struct {
+			Content string `json:"content" binding:"required"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
+
+		if err := db.UpdateCompanyDocField(companyID, user.ID, "setup_step", body.Content); err != nil {
+			if err == gorm.ErrRecordNotFound {
+				response.Respond(c, http.StatusNotFound, "Company docs not found", nil)
+				return
+			}
+			response.Respond(c, http.StatusInternalServerError, "Failed to update setup step", nil)
+			return
+		}
+
+		response.Respond(c, http.StatusOK, "Setup step updated successfully", nil)
+	}
+}
