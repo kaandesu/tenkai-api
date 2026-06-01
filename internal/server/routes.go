@@ -7,10 +7,10 @@ import (
 	"founders-toolkit-api/internal/auth"
 	"founders-toolkit-api/internal/build"
 	"founders-toolkit-api/internal/campaigns"
-	"founders-toolkit-api/internal/deploy"
 	"founders-toolkit-api/internal/chat"
 	"founders-toolkit-api/internal/companies"
 	"founders-toolkit-api/internal/credits"
+	"founders-toolkit-api/internal/deploy"
 	"founders-toolkit-api/internal/landing"
 	"founders-toolkit-api/internal/marketplace"
 	"founders-toolkit-api/internal/referral"
@@ -29,6 +29,7 @@ var allowedOrigins = []string{
 	"https://trykampai.agentcompany.cloud",
 	"https://kampai.dev",
 	"https://agentcompany.cloud",
+	"http://agentcompany.cloud",
 	"https://app.kampai.dev",
 	"https://demo.kampai.dev",
 	"https://try.kampai.dev",
