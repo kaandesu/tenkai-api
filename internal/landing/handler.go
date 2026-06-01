@@ -112,6 +112,7 @@ func RunLandingPageGeneration(db *database.Service, agentCfg *config.AgentsConfi
 	// Build a rich context for the orchestrator: stored onboarding idea + founder
 	// preferences + the specific request from this generation call.
 	var contextParts []string
+	contextParts = append(contextParts, "## Company Name\n"+company.Name)
 	if docErr == nil {
 		if companyDoc.CompanyIdea != "" {
 			contextParts = append(contextParts, "## Company Background\n"+companyDoc.CompanyIdea)
