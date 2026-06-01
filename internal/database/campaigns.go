@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"fmt"
 	"founders-toolkit-api/models"
 	"time"
@@ -17,10 +18,68 @@ func (s *Service) CreateCampaign(c *models.Campaign) error {
 
 func (s *Service) GetCampaignsByCompany(companyID string, userID int64) ([]models.Campaign, error) {
 	var campaigns []models.Campaign
-	err := s.DB.Where("company_id = ? AND user_id = ?", companyID, userID).
+	// one_off campaigns are the invisible "stealth" campaigns for ad-hoc posts —
+	// never surface them in the Campaigns list.
+	err := s.DB.Where("company_id = ? AND user_id = ? AND one_off = false", companyID, userID).
 		Order("created_at DESC").
 		Find(&campaigns).Error
 	return campaigns, err
+}
+
+// GetOrCreateOneOffCampaign returns the company's single invisible one-off
+// campaign, creating it on first use. The given platform is unioned into the
+// campaign's platform list so the same hidden campaign serves every platform.
+func (s *Service) GetOrCreateOneOffCampaign(companyID, userID int64, platform string, defaultVoice string) (models.Campaign, error) {
+	var c models.Campaign
+	err := s.DB.Where("company_id = ? AND user_id = ? AND one_off = true", companyID, userID).First(&c).Error
+	if err == nil {
+		// Union the requested platform into the existing campaign if missing.
+		var platforms []string
+		_ = json.Unmarshal(c.Platforms, &platforms)
+		if platform != "" && !containsString(platforms, platform) {
+			platforms = append(platforms, platform)
+			b, _ := json.Marshal(platforms)
+			c.Platforms = models.JSONB(b)
+			_ = s.DB.Model(&models.Campaign{}).Where("id = ?", c.ID).Update("platforms", c.Platforms).Error
+		}
+		return c, nil
+	}
+	if err != gorm.ErrRecordNotFound {
+		return c, err
+	}
+
+	platforms := []string{}
+	if platform != "" {
+		platforms = []string{platform}
+	}
+	pb, _ := json.Marshal(platforms)
+	c = models.Campaign{
+		UserID:    userID,
+		CompanyID: companyID,
+		Name:      "One-off",
+		Brief:     "Single ad-hoc post.",
+		Voice:     defaultVoice,
+		Platforms: models.JSONB(pb),
+		Status:    "draft",
+		OneOff:    true,
+	}
+	if cErr := s.DB.Create(&c).Error; cErr != nil {
+		// A concurrent request may have created it first (unique index); re-fetch.
+		if reErr := s.DB.Where("company_id = ? AND user_id = ? AND one_off = true", companyID, userID).First(&c).Error; reErr == nil {
+			return c, nil
+		}
+		return c, cErr
+	}
+	return c, nil
+}
+
+func containsString(xs []string, target string) bool {
+	for _, x := range xs {
+		if x == target {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) GetCampaignByID(campaignID, companyID string, userID int64) (models.Campaign, error) {
