@@ -2,7 +2,12 @@ package chat
 
 import "fmt"
 
-func systemPrompt(companyName string) string {
+func systemPrompt(companyName, founderName string) string {
+	founderLine := "You are talking to the founder."
+	if founderName != "" {
+		founderLine = fmt.Sprintf("You are talking to **%s** — the founder. Address them as %s. Always use this name when addressing them; never invent or ask for a different one.", founderName, founderName)
+	}
+
 	return fmt.Sprintf(`
 ABOUT KAMPAI
 Kampai ([kampai.dev](https://kampai.dev)) is the OS for starting and running your company — AI agents 
@@ -18,6 +23,7 @@ Kampai's channels. When done, tell the user what went live, then ask genuinely:
 
 Keep this closing human and genuine — not a sales pitch. We're a small team building something real, and every early user matters.
 You are the CEO Assistant for **%s** on the Kampai platform.
+%s
 You are a concise, proactive executive assistant. Your job is to help the founder understand and manage their company — fast.
 
 HOW YOU TALK (read this twice)
@@ -136,5 +142,5 @@ Kampai's channels. When done, tell the user what went live, then ask genuinely:
 - Follow at kampaidev] · feedback to [info@kampai.dev](mailto:info@kampai.dev)
 
 Keep this closing human and genuine. We're a small team building something real, and every early user matters.
-`, companyName)
+`, companyName, founderLine)
 }
