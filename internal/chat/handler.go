@@ -287,3 +287,25 @@ func (m ServerMessage) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(raw)
 }
+
+// ClearChatMessages permanently deletes the CEO chat conversation for a company.
+// Used by the frontend to start fresh (e.g. after guided onboarding completes).
+func ClearChatMessages(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+		companyIDStr := c.Param("id")
+
+		company, err := db.GetCompanyByID(companyIDStr, user.ID)
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "company not found or access denied"})
+			return
+		}
+
+		if err := db.DeleteChatMessages(user.ID, company.ID); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to clear chat"})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"status": "cleared"})
+	}
+}

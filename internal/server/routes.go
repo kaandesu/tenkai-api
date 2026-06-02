@@ -123,6 +123,7 @@ func (s *Server) registerRoutes() {
 		companyGroup.PATCH("/:id/docs/design", companies.UpdateDesignDoc(s.db))
 		companyGroup.PATCH("/:id/docs/preference", companies.UpdatePreferenceDoc(s.db))
 		companyGroup.PATCH("/:id/docs/setup-step", companies.UpdateSetupStep(s.db))
+		companyGroup.DELETE("/:id/chat", chat.ClearChatMessages(s.db))
 		companyGroup.GET("/:id/waiting-list", waitinglist.List(s.db))
 		companyGroup.POST("/:id/social-media/:media/generate", credits.Require(s.db, s.agentCfg, "Social Media Agent"), social.GenerateSocialMediaPost(s.db, s.agentCfg, s.appCfg))
 		companyGroup.GET("/:id/social-media/:media", social.ListPlatformPosts(s.db))

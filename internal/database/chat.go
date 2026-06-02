@@ -23,6 +23,12 @@ func (s *Service) GetRecentChatMessages(userID, companyID int64, limit int) ([]m
 	return messages, nil
 }
 
+func (s *Service) DeleteChatMessages(userID, companyID int64) error {
+	return s.DB.
+		Where("user_id = ? AND company_id = ?", userID, companyID).
+		Delete(&models.ChatMessage{}).Error
+}
+
 func (s *Service) TrimChatMessages(userID, companyID int64, keepN int) error {
 	// Delete all but the most recent keepN messages
 	return s.DB.Exec(`
