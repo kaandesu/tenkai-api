@@ -66,6 +66,7 @@ func (s *Server) registerRoutes() {
 	{
 		publicGroup.POST("/waiting-list", waitinglist.Submit(s.db))
 		publicGroup.POST("/kampai-waiting-list", waitinglist.KampaiListSubmit(s.db))
+		publicGroup.GET("/social", campaigns.ListPublicArtifacts(s.db))
 	}
 
 	// WebSocket chat — auth handled inside the handler via query param

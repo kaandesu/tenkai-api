@@ -128,6 +128,56 @@ func (s *Service) MarkArtifactPublished(artifactID int64, userID, companyID int6
 		Update("published_at", time.Now()).Error
 }
 
+// PublicArtifactRow enriches a SocialArtifact with denormalised company info for
+// the unauthenticated /public/social feed.
+type PublicArtifactRow struct {
+	models.SocialArtifact
+	CompanyName string `json:"company_name"`
+	CompanyLogo string `json:"company_logo"`
+	// LandingURL is the last published landing-page path (/p/<slug>) for the
+	// artifact's company, or the company's custom landing_page_url as a fallback.
+	LandingURL string `json:"landing_url"`
+}
+
+// GetPublicArtifacts returns up to limit completed video/image artifacts across
+// all companies, joined with enough company context for the public feed.
+// Landing URL priority: deployed MVP FQDN → last published landing page → company.landing_page_url.
+func (s *Service) GetPublicArtifacts(limit int) ([]PublicArtifactRow, error) {
+	var rows []PublicArtifactRow
+	err := s.DB.Raw(`
+		SELECT
+			sa.*,
+			c.name     AS company_name,
+			c.logo_url AS company_logo,
+			COALESCE(
+				NULLIF((
+					SELECT cd.fqdn
+					FROM company_deployments cd
+					WHERE cd.company_id = sa.company_id
+					  AND cd.status NOT IN ('destroyed', 'creating_resource')
+					  AND cd.fqdn <> ''
+					LIMIT 1
+				), ''),
+				NULLIF((
+					SELECT '/p/' || lp.slug
+					FROM landing_pages lp
+					WHERE lp.company_id = sa.company_id AND lp.published = true
+					ORDER BY lp.published_at DESC
+					LIMIT 1
+				), ''),
+				NULLIF(c.landing_page_url, ''),
+				''
+			) AS landing_url
+		FROM social_artifacts sa
+		JOIN companies c ON c.id = sa.company_id
+		WHERE sa.status = 'completed'
+		  AND sa.type IN ('video', 'image')
+		ORDER BY sa.created_at DESC
+		LIMIT ?
+	`, limit).Scan(&rows).Error
+	return rows, err
+}
+
 func (s *Service) GetSocialArtifactByID(artifactID int64) (models.SocialArtifact, error) {
 	var a models.SocialArtifact
 	err := s.DB.Where("id = ?", artifactID).First(&a).Error

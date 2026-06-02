@@ -176,6 +176,22 @@ func MarkArtifactPublished(db *database.Service) gin.HandlerFunc {
 	}
 }
 
+// ListPublicArtifacts serves the unauthenticated social feed — no user context
+// needed, returns completed video/image artifacts with company metadata.
+func ListPublicArtifacts(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		rows, err := db.GetPublicArtifacts(50)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch artifacts"})
+			return
+		}
+		if rows == nil {
+			rows = []database.PublicArtifactRow{}
+		}
+		c.JSON(http.StatusOK, gin.H{"count": len(rows), "artifacts": rows})
+	}
+}
+
 const briefInstructions = `You are a brand strategist helping a startup founder set up a social media campaign.
 
 Given company context and an optional direction from the founder, propose a campaign direction, voice, and brief. If the founder did not provide a direction, invent a strong, specific one based on the company context.
