@@ -1,5 +1,6 @@
 user:
-  starting_credits: 1000
+  # VibeCloud Phase 1: seed generous free credits (deploy=50, add-on=50).
+  starting_credits: 5000
 
 auth:
   access_token_expiry_minutes: 15
@@ -27,7 +28,7 @@ supervisor:
 
 gitea:
   url: "https://git.agentcompany.cloud"
-  org: "kampai"
+  org: "tenkai"
   template_repo: "fullstack-template"
   template_owner: "kampaiadmin"
   ssh_host: "git.agentcompany.cloud" # override with GITEA_SSH_HOST env if SSH port differs
@@ -42,5 +43,36 @@ deployer:
   coolify_environment_uuid: "" # set via COOLIFY_ENVIRONMENT_UUID env (from project/xxx/environment/yyy URL)
   coolify_server_uuid: "" # set via COOLIFY_SERVER_UUID env
   coolify_private_key_uuid: "" # set via COOLIFY_PRIVATE_KEY_UUID env (Coolify Keys & Tokens → Private Keys)
-  base_domain: "apps.kampai.dev"
+  base_domain: "tenkai.kampai.dev"
   template_port: 3000
+
+posthog:
+  # Secrets must be set via env vars — never commit real keys here.
+  # POSTHOG_PERSONAL_API_KEY  — Personal API key from PostHog → Settings → Personal API keys
+  # POSTHOG_PROJECT_ID        — Shared PostHog project id used for all client analytics
+  # POSTHOG_PROJECT_API_KEY   — Shared PostHog project write key injected into deployed apps
+  personal_api_key: ""
+  project_id: ""
+  project_api_key: ""
+  host: "https://eu.posthog.com"
+  capture_host: "https://eu.i.posthog.com"
+  analytics_cost: 200
+
+billing:
+  deploy_cost: 50
+  packs:
+    - id: "starter"
+      name: "Starter"
+      credits: 1000
+      price_cents: 500
+      currency: "usd"
+    - id: "builder"
+      name: "Builder"
+      credits: 5000
+      price_cents: 2000
+      currency: "usd"
+    - id: "studio"
+      name: "Studio"
+      credits: 15000
+      price_cents: 5000
+      currency: "usd"

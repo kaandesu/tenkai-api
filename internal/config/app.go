@@ -54,6 +54,27 @@ type AppConfig struct {
 		BaseDomain             string `yaml:"base_domain"`
 		TemplatePort           int    `yaml:"template_port"`
 	} `yaml:"deployer"`
+	Billing struct {
+		DeployCost int          `yaml:"deploy_cost"`
+		Packs      []CreditPack `yaml:"packs"`
+	} `yaml:"billing"`
+	PostHog struct {
+		PersonalAPIKey string `yaml:"personal_api_key"` // override: POSTHOG_PERSONAL_API_KEY
+		ProjectID      string `yaml:"project_id"`       // override: POSTHOG_PROJECT_ID
+		ProjectAPIKey  string `yaml:"project_api_key"`  // override: POSTHOG_PROJECT_API_KEY
+		Host           string `yaml:"host"`             // default: https://eu.posthog.com
+		CaptureHost    string `yaml:"capture_host"`     // default: https://eu.i.posthog.com
+		AnalyticsCost  int    `yaml:"analytics_cost"`   // default: 200
+	} `yaml:"posthog"`
+}
+
+// CreditPack is a purchasable bundle of credits (Stripe Checkout uses inline price_data).
+type CreditPack struct {
+	ID         string `yaml:"id" json:"id"`
+	Name       string `yaml:"name" json:"name"`
+	Credits    int    `yaml:"credits" json:"credits"`
+	PriceCents int64  `yaml:"price_cents" json:"price_cents"`
+	Currency   string `yaml:"currency" json:"currency"`
 }
 
 func LoadAppConfig() (*AppConfig, error) {
