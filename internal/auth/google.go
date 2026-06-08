@@ -227,6 +227,9 @@ func resolveGoogleUser(db *database.Service, appCfg *config.AppConfig, email, mo
 	if err := db.CreateUser(newUser); err != nil {
 		return nil, err
 	}
+	if startingCredits > 0 {
+		_ = db.RecordLedger(newUser.ID, startingCredits, startingCredits, "signup", "starting_credits")
+	}
 	return newUser, nil
 }
 

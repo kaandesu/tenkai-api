@@ -228,6 +228,11 @@ func SignUp(db *database.Service, agentCfg *config.AgentsConfig, appCfg *config.
 			return
 		}
 
+		// Record the starting-credit grant in the ledger so history is complete.
+		if startingCredits > 0 {
+			_ = db.RecordLedger(user.ID, startingCredits, startingCredits, "signup", "starting_credits")
+		}
+
 		if body.InviteID != "" {
 			referrerCredits, signupCredits, _ := db.GetReferralConfig()
 			if err := db.ClaimReferral(body.InviteID, user.ID, referrerCredits, signupCredits); err != nil {

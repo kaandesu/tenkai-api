@@ -5,6 +5,7 @@ import (
 	"founders-toolkit-api/internal/admin"
 	"founders-toolkit-api/internal/agents"
 	"founders-toolkit-api/internal/auth"
+	"founders-toolkit-api/internal/billing"
 	"founders-toolkit-api/internal/build"
 	"founders-toolkit-api/internal/campaigns"
 	"founders-toolkit-api/internal/chat"
@@ -13,6 +14,7 @@ import (
 	"founders-toolkit-api/internal/deploy"
 	"founders-toolkit-api/internal/landing"
 	"founders-toolkit-api/internal/marketplace"
+	"founders-toolkit-api/internal/projects"
 	"founders-toolkit-api/internal/referral"
 	"founders-toolkit-api/internal/schedule"
 	"founders-toolkit-api/internal/social"
@@ -71,6 +73,11 @@ func (s *Server) registerRoutes() {
 
 	// WebSocket chat — auth handled inside the handler via query param
 	s.router.GET("/ws/chat", chat.HandleWebSocket(s.db, s.agentCfg, s.appCfg))
+	// Tenkai project-scoped agent socket (project_slug in init; "" = General thread)
+	s.router.GET("/ws/agent", chat.HandleTenkaiWebSocket(s.db, s.appCfg))
+
+	// Stripe webhook — public, signature-verified inside the handler
+	s.router.POST("/billing/webhook", billing.Webhook(s.db, s.appCfg))
 
 	// DEBUG ONLY — remove before deploying to production
 	s.router.GET("/debug/run-prompt", landing.DoNotUseOnlyForDebug(s.db))
@@ -158,6 +165,61 @@ func (s *Server) registerRoutes() {
 		companyGroup.POST("/:id/deploy/cancel", deploy.CancelDeploy(s.db, s.appCfg.Deployer.CoolifyURL, os.Getenv("COOLIFY_TOKEN")))
 		companyGroup.GET("/:id/deploy/tasks", deploy.ListDeployTasks(s.db))
 		companyGroup.DELETE("/:id/deploy", deploy.DeleteDeploy(s.db, s.appCfg.Deployer.CoolifyURL, os.Getenv("COOLIFY_TOKEN")))
+	}
+
+	// VibeCloud projects: import a repo, analyze/dockerize, deploy, manage env + add-ons.
+	projectGroup := s.router.Group("/projects")
+	projectGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		projectGroup.POST("", projects.RequireCredits(s.db, s.appCfg), projects.ImportProject(s.db, s.appCfg))
+		projectGroup.GET("", projects.ListProjects(s.db))
+
+		// Marketplace must be registered before /:slug so "templates" is not
+		// interpreted as a project slug by Gin's wildcard route.
+		projectGroup.GET("/templates", projects.ListTemplates(s.db))
+		projectGroup.POST("/templates/:templateSlug", projects.RequireCredits(s.db, s.appCfg), projects.DeployTemplate(s.db, s.appCfg))
+
+		projectGroup.GET("/:slug", projects.GetProject(s.db))
+		projectGroup.POST("/:slug/redeploy", projects.RequireCredits(s.db, s.appCfg), projects.RedeployProject(s.db, s.appCfg))
+		projectGroup.POST("/:slug/resync", projects.RequireCredits(s.db, s.appCfg), projects.ResyncProject(s.db, s.appCfg))
+		projectGroup.DELETE("/:slug", projects.DeleteProject(s.db, s.appCfg))
+
+		// Stats + logs (analytics/monitoring) + lifecycle
+		projectGroup.GET("/:slug/stats", projects.GetProjectStats(s.db))
+		projectGroup.GET("/:slug/deploys", projects.GetDeployHistory(s.db))
+		projectGroup.GET("/:slug/logs", projects.GetProjectLogs(s.db, s.appCfg))
+		projectGroup.POST("/:slug/start", projects.LifecycleAction(s.db, s.appCfg, "start"))
+		projectGroup.POST("/:slug/stop", projects.LifecycleAction(s.db, s.appCfg, "stop"))
+		projectGroup.POST("/:slug/restart", projects.LifecycleAction(s.db, s.appCfg, "restart"))
+		// Apply-env: redeploy with current env (user-initiated, charges credits)
+		projectGroup.POST("/:slug/apply-env", projects.RequireCredits(s.db, s.appCfg), projects.ApplyEnv(s.db, s.appCfg))
+
+		// Env + add-ons are FREE (no credit gate).
+		projectGroup.GET("/:slug/env", projects.GetEnvs(s.db))
+		projectGroup.PUT("/:slug/env", projects.SetEnv(s.db))
+		projectGroup.DELETE("/:slug/env/:key", projects.DeleteEnv(s.db))
+		projectGroup.GET("/:slug/addons", projects.ListAddons(s.db))
+		projectGroup.POST("/:slug/addons", projects.AddAddon(s.db, s.appCfg))
+
+		// Analytics: PostHog per-project setup + query proxy.
+		projectGroup.POST("/:slug/analytics/enable", projects.RequireAnalyticsCost(s.db, s.appCfg), projects.EnableAnalyticsHandler(s.db, s.appCfg))
+		projectGroup.GET("/:slug/analytics", projects.GetAnalyticsHandler(s.db, s.appCfg))
+
+	}
+
+	// Tenkai agent threads + billing
+	agentGrp := s.router.Group("/agent")
+	agentGrp.Use(auth.AuthenticateUser(s.db))
+	{
+		agentGrp.DELETE("/messages", chat.ClearTenkaiThread(s.db))
+	}
+	billingGroup := s.router.Group("/billing")
+	billingGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		billingGroup.GET("/packs", billing.ListPacks(s.appCfg))
+		billingGroup.POST("/checkout", billing.Checkout(s.db, s.appCfg))
+		billingGroup.GET("/me", billing.GetBilling(s.db))
+		billingGroup.GET("/transactions", billing.GetTransactions(s.db))
 	}
 
 	referralGroup := s.router.Group("/referral")

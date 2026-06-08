@@ -45,7 +45,7 @@ func TestDeploy(appCfg *config.AppConfig) gin.HandlerFunc {
 
 		baseDomain := appCfg.Deployer.BaseDomain
 		if baseDomain == "" {
-			baseDomain = "apps.kampai.cloud"
+			baseDomain = "tenkai.kampai.dev"
 		}
 
 		coolifyURL := appCfg.Deployer.CoolifyURL
