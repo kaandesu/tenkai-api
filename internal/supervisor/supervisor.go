@@ -170,6 +170,18 @@ func (s *Supervisor) workerLoop(ctx context.Context, workerID string) {
 }
 
 func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error {
+	// VibeCloud projects: route to analyze (full agent) or resync (deterministic first).
+	if task.ProjectID != nil {
+		switch task.TaskType {
+		case "resync":
+			return s.runResync(ctx, task)
+		case "inject_analytics":
+			return s.runInjectAnalytics(ctx, task)
+		default:
+			return s.runAnalyze(ctx, task)
+		}
+	}
+
 	workspaceDir := filepath.Join(s.cfg.WorkspaceDir, task.CompanySlug)
 	envFile := filepath.Join(workspaceDir, ".env")
 	// Only create the parent; git clone will create the slug dir itself
