@@ -9,10 +9,10 @@ all: build test
 build:
 	@echo "Building binaries..."
 	@go build -o api ./cmd/api
-	@go build -o scheduler ./cmd/scheduler
+	# @go build -o scheduler ./cmd/scheduler
 	@go build -o supervisor ./cmd/supervisor
 	@go build -o deployer ./cmd/deployer
-	@go build -o video-editor ./cmd/video-editor
+	# @go build -o video-editor ./cmd/video-editor
 
 # Run both binaries: API first, then Scheduler
 run: build
@@ -20,8 +20,8 @@ run: build
 	@./api &          # Run API in background
 	@API_PID=$$!
 	@sleep 2              # Give API a moment to start
-	@echo "Starting Scheduler..."
-	@./scheduler      # Run Scheduler in foreground
+	# @echo "Starting Scheduler..."
+	# @./scheduler      # Run Scheduler in foreground
 	@kill $$API_PID       # Stop API when Scheduler exits
 
 # Run API only
