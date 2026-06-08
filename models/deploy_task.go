@@ -6,6 +6,7 @@ type DeployTask struct {
 	ID          string     `json:"id" gorm:"column:id;primaryKey"`
 	CompanyID   int64      `json:"company_id" gorm:"column:company_id;not null"`
 	CompanySlug string     `json:"company_slug" gorm:"column:company_slug;not null"`
+	ProjectID   *int64     `json:"project_id,omitempty" gorm:"column:project_id"`
 	Status      string     `json:"status" gorm:"column:status;default:queued"`
 	WorkerID    string     `json:"worker_id,omitempty" gorm:"column:worker_id"`
 	ErrorMsg    string     `json:"error_msg,omitempty" gorm:"column:error_msg"`
