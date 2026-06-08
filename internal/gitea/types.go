@@ -75,5 +75,17 @@ type createIssueResp struct {
 }
 
 type repoInfo struct {
-	CloneURL string `json:"clone_url"`
+	CloneURL      string `json:"clone_url"`
+	DefaultBranch string `json:"default_branch"`
+}
+
+// migrateRepoReq mirrors Gitea POST /api/v1/repos/migrate.
+type migrateRepoReq struct {
+	CloneAddr   string `json:"clone_addr"`
+	RepoOwner   string `json:"repo_owner"`
+	RepoName    string `json:"repo_name"`
+	Mirror      bool   `json:"mirror"`
+	Private     bool   `json:"private"`
+	Description string `json:"description,omitempty"`
+	Service     string `json:"service,omitempty"` // "git" for a generic public URL
 }

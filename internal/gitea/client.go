@@ -91,6 +91,93 @@ func (c *Client) ForkTemplate(ctx context.Context, slug, templateOwner, template
 	return url, true, err
 }
 
+// MigrateRepo imports an external git repo (e.g. a public GitHub URL) into the
+// org under the given slug as a regular (non-mirror) repo, so the agent can
+// commit deployment scaffolding on top. Idempotent. Returns (cloneURL, defaultBranch, created, err).
+func (c *Client) MigrateRepo(ctx context.Context, slug, cloneAddr string) (string, string, bool, error) {
+	// Idempotent: if it already exists, return it.
+	if info, err := c.getRepoInfo(ctx, c.org, slug); err == nil {
+		log.Printf("[gitea] repo %s/%s already exists: %s", c.org, slug, info.CloneURL)
+		return info.CloneURL, branchOrMain(info.DefaultBranch), false, nil
+	}
+
+	reqBody := migrateRepoReq{
+		CloneAddr: cloneAddr,
+		RepoOwner: c.org,
+		RepoName:  slug,
+		Mirror:    false,
+		Private:   false,
+		Service:   "git",
+	}
+	log.Printf("[gitea] POST /api/v1/repos/migrate (owner=%s name=%s addr=%s)", c.org, slug, cloneAddr)
+	data, status, err := c.do(ctx, http.MethodPost, "/api/v1/repos/migrate", reqBody)
+	log.Printf("[gitea] migrate response: status=%d body=%s", status, string(data))
+	if err != nil {
+		return "", "", false, fmt.Errorf("migrate repo: %w", err)
+	}
+	if status == http.StatusConflict {
+		info, err := c.getRepoInfo(ctx, c.org, slug)
+		if err != nil {
+			return "", "", false, err
+		}
+		return info.CloneURL, branchOrMain(info.DefaultBranch), false, nil
+	}
+	if status != http.StatusCreated && status != http.StatusOK {
+		return "", "", false, fmt.Errorf("migrate repo: status=%d body=%s", status, string(data))
+	}
+	var info repoInfo
+	if err := json.Unmarshal(data, &info); err != nil {
+		return "", "", false, fmt.Errorf("decode migrate response: %w", err)
+	}
+	return info.CloneURL, branchOrMain(info.DefaultBranch), true, nil
+}
+
+// CreateOrgRepo creates an empty (auto-initialized) repo in the org. Idempotent.
+// Returns (cloneURL, err). Used for marketplace templates that ship a compose file.
+func (c *Client) CreateOrgRepo(ctx context.Context, slug string) (string, error) {
+	if info, err := c.getRepoInfo(ctx, c.org, slug); err == nil {
+		return info.CloneURL, nil
+	}
+	path := fmt.Sprintf("/api/v1/orgs/%s/repos", c.org)
+	body := map[string]any{"name": slug, "private": false, "auto_init": true, "default_branch": "main"}
+	data, status, err := c.do(ctx, http.MethodPost, path, body)
+	if err != nil {
+		return "", fmt.Errorf("create org repo: %w", err)
+	}
+	if status == http.StatusConflict {
+		info, err := c.getRepoInfo(ctx, c.org, slug)
+		return info.CloneURL, err
+	}
+	if status != http.StatusCreated && status != http.StatusOK {
+		return "", fmt.Errorf("create org repo: status %d: %s", status, string(data))
+	}
+	var info repoInfo
+	if err := json.Unmarshal(data, &info); err != nil {
+		return "", err
+	}
+	return info.CloneURL, nil
+}
+
+func branchOrMain(b string) string {
+	if b == "" {
+		return "main"
+	}
+	return b
+}
+
+func (c *Client) getRepoInfo(ctx context.Context, owner, repo string) (repoInfo, error) {
+	var info repoInfo
+	path := fmt.Sprintf("/api/v1/repos/%s/%s", owner, repo)
+	data, status, err := c.do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return info, err
+	}
+	if status != http.StatusOK {
+		return info, fmt.Errorf("get repo: status %d", status)
+	}
+	return info, json.Unmarshal(data, &info)
+}
+
 func (c *Client) getRepoURL(ctx context.Context, owner, repo string) (string, error) {
 	path := fmt.Sprintf("/api/v1/repos/%s/%s", owner, repo)
 	data, status, err := c.do(ctx, http.MethodGet, path, nil)
