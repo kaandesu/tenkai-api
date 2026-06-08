@@ -348,3 +348,254 @@ func (c *CoolifyClient) DeleteApp(appUUID string) error {
 func (c *CoolifyClient) setAuth(req *http.Request) {
 	req.Header.Set("Authorization", "Bearer "+c.token)
 }
+
+// ---- Add-on provisioning (VibeCloud) ----
+
+// createDatabase creates a managed database of dbType ("postgresql" | "redis")
+// on the configured server/project/environment and returns its UUID.
+func (c *CoolifyClient) createDatabase(dbType, name string) (string, error) {
+	payload := map[string]any{
+		"server_uuid":      c.serverUUID,
+		"project_uuid":     c.projectUUID,
+		"environment_uuid": c.environmentUUID,
+		"name":             name,
+		"instant_deploy":   true,
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, c.baseURL+"/api/v1/databases/"+dbType, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	c.setAuth(req)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("create %s: %w", dbType, err)
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	log.Printf("[coolify] createDatabase(%s) status=%d body=%s", dbType, resp.StatusCode, string(respBody))
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("create %s: status %d: %s", dbType, resp.StatusCode, string(respBody))
+	}
+	var result struct {
+		UUID string `json:"uuid"`
+	}
+	if err := json.Unmarshal(respBody, &result); err != nil || result.UUID == "" {
+		return "", fmt.Errorf("create %s: no uuid in response: %s", dbType, string(respBody))
+	}
+	return result.UUID, nil
+}
+
+// coolifyDatabase captures the connection-relevant fields Coolify returns.
+type coolifyDatabase struct {
+	UUID             string `json:"uuid"`
+	InternalDBURL    string `json:"internal_db_url"`
+	ExternalDBURL    string `json:"external_db_url"`
+	PostgresUser     string `json:"postgres_user"`
+	PostgresPassword string `json:"postgres_password"`
+	PostgresDB       string `json:"postgres_db"`
+	RedisPassword    string `json:"redis_password"`
+}
+
+func (c *CoolifyClient) getDatabase(uuid string) (coolifyDatabase, error) {
+	var db coolifyDatabase
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/api/v1/databases/"+uuid, nil)
+	if err != nil {
+		return db, err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return db, fmt.Errorf("get database: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return db, fmt.Errorf("get database: status %d: %s", resp.StatusCode, string(body))
+	}
+	return db, json.Unmarshal(body, &db)
+}
+
+// CreatePostgres provisions a Postgres database and returns (uuid, connection envs).
+func (c *CoolifyClient) CreatePostgres(slug string) (string, map[string]string, error) {
+	uuid, err := c.createDatabase("postgresql", slug+"-db")
+	if err != nil {
+		return "", nil, err
+	}
+	db, err := c.getDatabase(uuid)
+	if err != nil {
+		log.Printf("[coolify] CreatePostgres: get details failed: %v", err)
+	}
+	envs := map[string]string{}
+	if db.InternalDBURL != "" {
+		envs["DATABASE_URL"] = db.InternalDBURL
+	}
+	if db.PostgresUser != "" {
+		envs["POSTGRES_USER"] = db.PostgresUser
+	}
+	if db.PostgresPassword != "" {
+		envs["POSTGRES_PASSWORD"] = db.PostgresPassword
+	}
+	if db.PostgresDB != "" {
+		envs["POSTGRES_DB"] = db.PostgresDB
+	}
+	return uuid, envs, nil
+}
+
+// CreateRedis provisions a Redis instance and returns (uuid, connection envs).
+func (c *CoolifyClient) CreateRedis(slug string) (string, map[string]string, error) {
+	uuid, err := c.createDatabase("redis", slug+"-redis")
+	if err != nil {
+		return "", nil, err
+	}
+	db, err := c.getDatabase(uuid)
+	if err != nil {
+		log.Printf("[coolify] CreateRedis: get details failed: %v", err)
+	}
+	envs := map[string]string{}
+	if db.InternalDBURL != "" {
+		envs["REDIS_URL"] = db.InternalDBURL
+	}
+	return uuid, envs, nil
+}
+
+// GetApplicationStatus returns the current status string from Coolify for an app.
+func (c *CoolifyClient) GetApplicationStatus(appUUID string) (string, error) {
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/api/v1/applications/"+appUUID, nil)
+	if err != nil {
+		return "", err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("get application: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("get application: status %d", resp.StatusCode)
+	}
+	var result struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", err
+	}
+	return result.Status, nil
+}
+
+// GetContainerLogs returns recent stdout logs for a running application.
+func (c *CoolifyClient) GetContainerLogs(appUUID string, lines int) (string, error) {
+	if lines <= 0 {
+		lines = 200
+	}
+	url := fmt.Sprintf("%s/api/v1/applications/%s/logs?lines=%d", c.baseURL, appUUID, lines)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("get logs: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("get logs: status %d: %s", resp.StatusCode, string(body))
+	}
+	var result struct {
+		Logs string `json:"logs"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		// Coolify may return plain text or different shape — fall back to raw body.
+		return strings.TrimSpace(string(body)), nil
+	}
+	if result.Logs != "" {
+		return result.Logs, nil
+	}
+	return strings.TrimSpace(string(body)), nil
+}
+
+// StopApplication stops a running Coolify application.
+func (c *CoolifyClient) StopApplication(appUUID string) error {
+	req, err := http.NewRequest(http.MethodPost, c.baseURL+"/api/v1/applications/"+appUUID+"/stop", nil)
+	if err != nil {
+		return err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("stop application: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("stop application: status %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
+// StartApplication starts a stopped Coolify application.
+func (c *CoolifyClient) StartApplication(appUUID string) error {
+	req, err := http.NewRequest(http.MethodPost, c.baseURL+"/api/v1/applications/"+appUUID+"/start", nil)
+	if err != nil {
+		return err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("start application: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("start application: status %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
+// RestartApplication restarts a Coolify application (no image rebuild).
+func (c *CoolifyClient) RestartApplication(appUUID string) error {
+	req, err := http.NewRequest(http.MethodPost, c.baseURL+"/api/v1/applications/"+appUUID+"/restart", nil)
+	if err != nil {
+		return err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("restart application: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("restart application: status %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
+// GetDeploymentLogs returns the raw build/deploy logs for a Coolify deployment.
+func (c *CoolifyClient) GetDeploymentLogs(deploymentUUID string) (string, error) {
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/api/v1/deployments/"+deploymentUUID, nil)
+	if err != nil {
+		return "", err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("get deployment logs: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("get deployment logs: status %d", resp.StatusCode)
+	}
+	var result struct {
+		Logs string `json:"logs"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return string(body), nil // fall back to raw body
+	}
+	return result.Logs, nil
+}

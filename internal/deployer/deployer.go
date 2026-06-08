@@ -125,6 +125,11 @@ func (d *Deployer) workerLoop(ctx context.Context, workerID string) {
 }
 
 func (d *Deployer) runDeploy(ctx context.Context, task *models.DeployTask) error {
+	// VibeCloud projects deploy through a project-aware path keyed by the Project row.
+	if task.ProjectID != nil {
+		return d.runDeployProject(ctx, task)
+	}
+
 	deployment, err := d.db.GetCompanyDeployment(task.CompanySlug)
 	log.Printf("[deployer] DEBUG existing deployment lookup: found=%v err=%v", deployment != nil, err)
 	if deployment != nil {
