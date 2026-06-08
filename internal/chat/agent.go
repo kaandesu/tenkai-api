@@ -13,6 +13,8 @@ const chatModel = "gpt-4.1-mini"
 
 func NewChatAgent(db *database.Service, userID, companyID int64, companyName string, agentCfg *config.AgentsConfig, appCfg *config.AppConfig) *agents.Agent {
 	tools := BuildChatTools(db, userID, companyID, agentCfg, appCfg)
+	// Tenkai project-management tools (import/deploy/env/add-ons/destroy) — user-scoped.
+	tools = append(tools, BuildTenkaiTools(db, userID, appCfg)...)
 
 	// Pull the founder's name from the company doc so the assistant can address
 	// them how they want to be called.

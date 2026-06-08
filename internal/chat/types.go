@@ -21,7 +21,9 @@ const (
 type ClientMessage struct {
 	Type      string `json:"type"`
 	CompanyID int64  `json:"company_id,omitempty"`
-	Content   string `json:"content,omitempty"`
+	// ProjectSlug scopes a Tenkai agent thread to a project ("" = General thread).
+	ProjectSlug string `json:"project_slug,omitempty"`
+	Content     string `json:"content,omitempty"`
 }
 
 // ServerMessage is a message sent from the server to the client.
