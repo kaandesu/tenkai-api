@@ -14,6 +14,14 @@ func (s *Service) GetLatestBuildTask(companySlug string) (models.BuildTask, erro
 	return task, err
 }
 
+func (s *Service) GetLatestBuildTaskForProject(projectID int64, companySlug string) (models.BuildTask, error) {
+	var task models.BuildTask
+	err := s.DB.Where("project_id = ? OR (project_id IS NULL AND company_slug = ?)", projectID, companySlug).
+		Order("created_at DESC").
+		First(&task).Error
+	return task, err
+}
+
 func (s *Service) GetBuildHistory(companySlug string) ([]models.BuildTask, error) {
 	var tasks []models.BuildTask
 	err := s.DB.Where("company_slug = ?", companySlug).

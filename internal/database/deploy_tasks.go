@@ -14,6 +14,14 @@ func (s *Service) GetLatestDeployTask(companySlug string) (models.DeployTask, er
 	return task, err
 }
 
+func (s *Service) GetLatestDeployTaskForProject(projectID int64, companySlug string) (models.DeployTask, error) {
+	var task models.DeployTask
+	err := s.DB.Where("project_id = ? OR (project_id IS NULL AND company_slug = ?)", projectID, companySlug).
+		Order("created_at DESC").
+		First(&task).Error
+	return task, err
+}
+
 func (s *Service) HasActiveDeployTask(companySlug string) (bool, error) {
 	var count int64
 	err := s.DB.Model(&models.DeployTask{}).
