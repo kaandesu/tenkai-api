@@ -1,0 +1,342 @@
+package projects
+
+import (
+	"founders-toolkit-api/internal/config"
+	"founders-toolkit-api/internal/database"
+	"founders-toolkit-api/internal/deployer"
+	"founders-toolkit-api/internal/posthog"
+	"founders-toolkit-api/internal/response"
+	"founders-toolkit-api/models"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+// RequireCredits pre-checks the user can afford a deploy (no deduction here — the
+// actual charge + ledger row happens in the service once the action is set up).
+func RequireCredits(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+		cost := DeployCost(appCfg)
+		if user.Credits < int64(cost) {
+			c.AbortWithStatusJSON(http.StatusPaymentRequired, gin.H{
+				"error": "insufficient credits", "required": cost, "available": user.Credits,
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
+// ownedProject loads a project by slug and verifies the caller owns it.
+func ownedProject(c *gin.Context, db *database.Service) (models.Project, models.User, bool) {
+	user := c.MustGet("user").(models.User)
+	p, err := db.GetProjectBySlugForUser(c.Param("slug"), user.ID)
+	if err != nil {
+		response.Respond(c, http.StatusNotFound, "Project not found", nil)
+		return p, user, false
+	}
+	return p, user, true
+}
+
+// ImportProject handles POST /projects — import a public GitHub repo.
+func ImportProject(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+
+		var body struct {
+			OriginURL string `json:"origin_url" binding:"required"`
+			Name      string `json:"name"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
+		origin := strings.TrimSpace(body.OriginURL)
+		if !strings.HasPrefix(origin, "http://") && !strings.HasPrefix(origin, "https://") {
+			response.Respond(c, http.StatusBadRequest, "origin_url must be a public http(s) git URL", nil)
+			return
+		}
+
+		p, err := StartImport(db, appCfg, user.ID, origin, body.Name)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to create project", nil)
+			return
+		}
+		response.Respond(c, http.StatusAccepted, "Project import started", p)
+	}
+}
+
+// ListProjects handles GET /projects.
+func ListProjects(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+		ps, err := db.ListProjectsByUser(user.ID)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to list projects", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Projects", ps)
+	}
+}
+
+// GetProject handles GET /projects/:slug — project + latest build/deploy status + add-ons.
+func GetProject(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		buildTask, _ := db.GetLatestBuildTaskForProject(p.ID, p.Slug)
+		deployTask, _ := db.GetLatestDeployTaskForProject(p.ID, p.Slug)
+		addons, _ := db.GetProjectAddons(p.ID)
+
+		response.Respond(c, http.StatusOK, "Project", gin.H{
+			"project":     p,
+			"build_task":  buildTask,
+			"deploy_task": deployTask,
+			"addons":      addons,
+		})
+	}
+}
+
+// RedeployProject handles POST /projects/:slug/redeploy.
+func RedeployProject(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, user, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if err := Redeploy(db, appCfg, user.ID, &p); err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to queue deploy", nil)
+			return
+		}
+		response.Respond(c, http.StatusAccepted, "Redeploy queued", nil)
+	}
+}
+
+// ResyncProject handles POST /projects/:slug/resync — pull latest code from the
+// origin repo and rebuild. The supervisor's project playbook fetches origin and
+// merges, preserving our scaffolding commits, then redeploys.
+func ResyncProject(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, user, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if err := Resync(db, appCfg, user.ID, &p); err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to queue resync", nil)
+			return
+		}
+		response.Respond(c, http.StatusAccepted, "Resync queued", nil)
+	}
+}
+
+// GetProjectStats handles GET /projects/:slug/stats — analytics for the project panel.
+func GetProjectStats(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		stats, err := db.GetProjectStatsForProject(p.ID, p.Slug)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to load stats", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Stats", stats)
+	}
+}
+
+// GetProjectLogs handles GET /projects/:slug/logs?lines=N — real Coolify container logs.
+func GetProjectLogs(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if p.CoolifyAppUUID == "" {
+			response.Respond(c, http.StatusNotFound, "No Coolify app yet", nil)
+			return
+		}
+		lines, _ := strconv.Atoi(c.DefaultQuery("lines", "200"))
+		if lines <= 0 || lines > 1000 {
+			lines = 200
+		}
+		cc := deployer.NewCoolifyClient(
+			appCfg.Deployer.CoolifyURL, os.Getenv("COOLIFY_TOKEN"),
+			appCfg.Deployer.CoolifyProjectUUID, appCfg.Deployer.CoolifyEnvironmentUUID,
+			appCfg.Deployer.CoolifyServerUUID, appCfg.Deployer.CoolifyPrivateKeyUUID,
+		)
+		logs, err := cc.GetContainerLogs(p.CoolifyAppUUID, lines)
+		if err != nil {
+			response.Respond(c, http.StatusBadGateway, "Could not fetch logs: "+err.Error(), nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Logs", gin.H{"logs": logs})
+	}
+}
+
+// GetDeployHistory handles GET /projects/:slug/deploys?limit=30 — for the history chart.
+func GetDeployHistory(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "30"))
+		if limit <= 0 || limit > 100 {
+			limit = 30
+		}
+		tasks, err := db.GetDeployHistoryForProject(p.ID, p.Slug, limit)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to load history", nil)
+			return
+		}
+		type row struct {
+			ID        string  `json:"id"`
+			Status    string  `json:"status"`
+			CreatedAt string  `json:"created_at"`
+			Duration  *string `json:"duration_s,omitempty"`
+		}
+		out := make([]row, len(tasks))
+		for i, t := range tasks {
+			r := row{ID: t.ID, Status: t.Status, CreatedAt: t.CreatedAt.Format("2006-01-02")}
+			if t.CompletedAt != nil {
+				d := int(t.CompletedAt.Sub(t.CreatedAt).Seconds())
+				ds := strconv.Itoa(d)
+				r.Duration = &ds
+			}
+			out[i] = r
+		}
+		response.Respond(c, http.StatusOK, "Deploy history", out)
+	}
+}
+
+// LifecycleAction handles POST /projects/:slug/start|stop|restart via Coolify API.
+func LifecycleAction(db *database.Service, appCfg *config.AppConfig, action string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if p.CoolifyAppUUID == "" {
+			response.Respond(c, http.StatusNotFound, "No Coolify app associated with this project", nil)
+			return
+		}
+		cc := deployer.NewCoolifyClient(
+			appCfg.Deployer.CoolifyURL, os.Getenv("COOLIFY_TOKEN"),
+			appCfg.Deployer.CoolifyProjectUUID, appCfg.Deployer.CoolifyEnvironmentUUID,
+			appCfg.Deployer.CoolifyServerUUID, appCfg.Deployer.CoolifyPrivateKeyUUID,
+		)
+		var err error
+		switch action {
+		case "start":
+			err = cc.StartApplication(p.CoolifyAppUUID)
+		case "stop":
+			err = cc.StopApplication(p.CoolifyAppUUID)
+		case "restart":
+			err = cc.RestartApplication(p.CoolifyAppUUID)
+		default:
+			response.Respond(c, http.StatusBadRequest, "Unknown action", nil)
+			return
+		}
+		if err != nil {
+			response.Respond(c, http.StatusBadGateway, "Action failed: "+err.Error(), nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, action+" queued", nil)
+	}
+}
+
+// ApplyEnv handles POST /projects/:slug/apply-env — redeploys with current env (charges credits).
+func ApplyEnv(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, user, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if err := Redeploy(db, appCfg, user.ID, &p); err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to queue redeploy", nil)
+			return
+		}
+		response.Respond(c, http.StatusAccepted, "Redeploy queued", nil)
+	}
+}
+
+// RequireAnalyticsCost pre-checks the user can afford enabling analytics.
+func RequireAnalyticsCost(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+		cost := AnalyticsCost(appCfg)
+		if user.Credits < int64(cost) {
+			c.AbortWithStatusJSON(http.StatusPaymentRequired, gin.H{
+				"error": "insufficient credits", "required": cost, "available": user.Credits,
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
+// EnableAnalyticsHandler handles POST /projects/:slug/analytics/enable.
+func EnableAnalyticsHandler(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, user, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if err := EnableAnalytics(db, appCfg, user.ID, &p); err != nil {
+			status := http.StatusInternalServerError
+			if err.Error() == "analytics already enabled for this project" {
+				status = http.StatusConflict
+			}
+			response.Respond(c, status, err.Error(), nil)
+			return
+		}
+		response.Respond(c, http.StatusAccepted, "Analytics enabled — agent is injecting PostHog into your code", p)
+	}
+}
+
+// GetAnalyticsHandler handles GET /projects/:slug/analytics — proxies PostHog HogQL queries.
+func GetAnalyticsHandler(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if !p.AnalyticsEnabled || p.PosthogGroupKey == "" {
+			response.Respond(c, http.StatusNotFound, "Analytics not enabled for this project", nil)
+			return
+		}
+		ph := posthog.New(appCfg.PostHog.Host, appCfg.PostHog.PersonalAPIKey)
+		if !ph.Configured() {
+			response.Respond(c, http.StatusBadGateway, "Could not fetch analytics: PostHog personal API key is not configured", nil)
+			return
+		}
+		data, err := ph.QueryAnalytics(sharedPostHogProjectID(appCfg), p.PosthogGroupKey)
+		if err != nil {
+			response.Respond(c, http.StatusBadGateway, "Could not fetch analytics: "+err.Error(), nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Analytics", data)
+	}
+}
+
+// DeleteProject handles DELETE /projects/:slug — destroy the Coolify app and remove the project.
+func DeleteProject(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if err := Destroy(db, appCfg, &p); err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to delete project", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Project deleted", nil)
+	}
+}
