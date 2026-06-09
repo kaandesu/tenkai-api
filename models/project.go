@@ -18,6 +18,7 @@ type Project struct {
 	Status             string    `json:"status" gorm:"column:status;default:importing"`  // importing|analyzing|needs_env|deploying|live|failed
 	FQDN               string    `json:"fqdn,omitempty" gorm:"column:fqdn"`
 	CoolifyAppUUID     string    `json:"coolify_app_uuid,omitempty" gorm:"column:coolify_app_uuid"`
+	TemplateSlug       string    `json:"template_slug,omitempty" gorm:"column:template_slug"`
 	LastError          string    `json:"last_error,omitempty" gorm:"column:last_error"`
 	LastScaffoldCommit string    `json:"last_scaffold_commit,omitempty" gorm:"column:last_scaffold_commit;default:''"`
 	AnalyticsEnabled   bool      `json:"analytics_enabled" gorm:"column:analytics_enabled;default:false"`
