@@ -8,16 +8,46 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 )
 
 func coolifyClient(appCfg *config.AppConfig) *deployer.CoolifyClient {
+	// UUIDs are set via env vars (yaml values are empty placeholders); mirror the
+	// same override logic used in deployer/config.go.
+	projectUUID := appCfg.Deployer.CoolifyProjectUUID
+	if v := os.Getenv("COOLIFY_PROJECT_UUID"); v != "" {
+		projectUUID = v
+	}
+	environmentUUID := appCfg.Deployer.CoolifyEnvironmentUUID
+	if v := os.Getenv("COOLIFY_ENVIRONMENT_UUID"); v != "" {
+		environmentUUID = v
+	}
+	serverUUID := appCfg.Deployer.CoolifyServerUUID
+	if v := os.Getenv("COOLIFY_SERVER_UUID"); v != "" {
+		serverUUID = v
+	}
+	privateKeyUUID := appCfg.Deployer.CoolifyPrivateKeyUUID
+	if v := os.Getenv("COOLIFY_PRIVATE_KEY_UUID"); v != "" {
+		privateKeyUUID = v
+	}
+	dbPortStart := 54321
+	if v := os.Getenv("COOLIFY_DB_PORT_START"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			dbPortStart = n
+		}
+	}
+	dbPortEnd := 54399
+	if v := os.Getenv("COOLIFY_DB_PORT_END"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > dbPortStart {
+			dbPortEnd = n
+		}
+	}
 	return deployer.NewCoolifyClient(
 		appCfg.Deployer.CoolifyURL, os.Getenv("COOLIFY_TOKEN"),
-		appCfg.Deployer.CoolifyProjectUUID, appCfg.Deployer.CoolifyEnvironmentUUID,
-		appCfg.Deployer.CoolifyServerUUID, appCfg.Deployer.CoolifyPrivateKeyUUID,
-	)
+		projectUUID, environmentUUID, serverUUID, privateKeyUUID,
+	).WithDBPortRange(dbPortStart, dbPortEnd)
 }
 
 // ListAddons handles GET /projects/:slug/addons.
