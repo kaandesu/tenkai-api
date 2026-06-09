@@ -2,12 +2,19 @@ package deployer
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 type CoolifyClient struct {
@@ -18,6 +25,8 @@ type CoolifyClient struct {
 	serverUUID      string
 	privateKeyUUID  string
 	httpClient      *http.Client
+	dbPortStart     int
+	dbPortEnd       int
 }
 
 func NewCoolifyClient(baseURL, token, projectUUID, environmentUUID, serverUUID, privateKeyUUID string) *CoolifyClient {
@@ -29,7 +38,20 @@ func NewCoolifyClient(baseURL, token, projectUUID, environmentUUID, serverUUID, 
 		serverUUID:      serverUUID,
 		privateKeyUUID:  privateKeyUUID,
 		httpClient:      &http.Client{},
+		dbPortStart:     54321,
+		dbPortEnd:       54399,
 	}
+}
+
+// WithDBPortRange sets the port range used when assigning public ports to databases.
+func (c *CoolifyClient) WithDBPortRange(start, end int) *CoolifyClient {
+	if start > 0 {
+		c.dbPortStart = start
+	}
+	if end > 0 {
+		c.dbPortEnd = end
+	}
+	return c
 }
 
 type coolifyApp struct {
@@ -69,8 +91,21 @@ func (c *CoolifyClient) FindAppByName(name string) (string, error) {
 }
 
 // CreateGitApp creates a Docker Compose application via public/HTTPS git source.
-// Returns the Coolify application UUID.
+// The compose file is expected to expose a service named "app" on port 3000
+// (the Tenkai dockerize convention). Returns the Coolify application UUID.
 func (c *CoolifyClient) CreateGitApp(slug, repoURL, branch, fqdn string) (string, error) {
+	return c.createGitComposeApp(slug, repoURL, branch, fqdn, "app", "3000")
+}
+
+// CreateGitComposeApp is like CreateGitApp but lets the caller pick which compose
+// service the project domain routes to and which container port it exposes.
+// Used for vendored multi-service stacks (e.g. Supabase routes its domain to the
+// "kong" API gateway on port 8000).
+func (c *CoolifyClient) CreateGitComposeApp(slug, repoURL, branch, fqdn, serviceName, exposePort string) (string, error) {
+	return c.createGitComposeApp(slug, repoURL, branch, fqdn, serviceName, exposePort)
+}
+
+func (c *CoolifyClient) createGitComposeApp(slug, repoURL, branch, fqdn, serviceName, exposePort string) (string, error) {
 	payload := map[string]any{
 		"project_uuid":            c.projectUUID,
 		"environment_uuid":        c.environmentUUID,
@@ -80,8 +115,8 @@ func (c *CoolifyClient) CreateGitApp(slug, repoURL, branch, fqdn string) (string
 		"git_branch":              branch,
 		"build_pack":              "dockercompose",
 		"docker_compose_location": "/docker-compose.yml",
-		"docker_compose_domains":  []map[string]string{{"name": "app", "domain": fqdn}},
-		"ports_exposes":           "3000",
+		"docker_compose_domains":  []map[string]string{{"name": serviceName, "domain": fqdn}},
+		"ports_exposes":           exposePort,
 		"instant_deploy":          false,
 	}
 
@@ -345,21 +380,148 @@ func (c *CoolifyClient) DeleteApp(appUUID string) error {
 	return nil
 }
 
+// DeleteDatabase removes a Coolify managed database and its volumes.
+func (c *CoolifyClient) DeleteDatabase(uuid string) error {
+	req, err := http.NewRequest(http.MethodDelete,
+		c.baseURL+"/api/v1/databases/"+uuid+"?delete_configurations=true&delete_volumes=true",
+		nil,
+	)
+	if err != nil {
+		return err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("delete database: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("delete database: status %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
 func (c *CoolifyClient) setAuth(req *http.Request) {
 	req.Header.Set("Authorization", "Bearer "+c.token)
 }
 
 // ---- Add-on provisioning (VibeCloud) ----
 
+// getServerIP returns the public IP of the Coolify-managed server with the given UUID.
+func (c *CoolifyClient) getServerIP(serverUUID string) (string, error) {
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/api/v1/servers/"+serverUUID, nil)
+	if err != nil {
+		return "", err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("get server: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("get server: status %d: %s", resp.StatusCode, string(body))
+	}
+	var result struct {
+		IP string `json:"ip"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("get server: decode: %w", err)
+	}
+	return result.IP, nil
+}
+
+// generateDBPassword returns a cryptographically random n-character alphanumeric password.
+func generateDBPassword(n int) string {
+	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	b := make([]byte, n)
+	for i := range b {
+		idx, _ := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))
+		b[i] = charset[idx.Int64()]
+	}
+	return string(b)
+}
+
+// slugToDBIdentifier converts a project slug into a valid Postgres identifier
+// (lowercase letters/digits/underscores, starts with a letter, max 16 chars).
+func slugToDBIdentifier(slug string) string {
+	var sb strings.Builder
+	for _, r := range strings.ToLower(slug) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			sb.WriteRune(r)
+		} else {
+			sb.WriteRune('_')
+		}
+	}
+	s := sb.String()
+	if len(s) > 0 && s[0] >= '0' && s[0] <= '9' {
+		s = "u" + s
+	}
+	if len(s) > 16 {
+		s = s[:16]
+	}
+	if s == "" {
+		s = "appuser"
+	}
+	return s
+}
+
+// listDatabasePublicPorts queries Coolify for all databases and returns the set
+// of public_port values that fall within [portStart, portEnd].
+func (c *CoolifyClient) listDatabasePublicPorts(portStart, portEnd int) (map[int]bool, error) {
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/api/v1/databases", nil)
+	if err != nil {
+		return nil, err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("list databases: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("list databases: status %d: %s", resp.StatusCode, string(body))
+	}
+	var dbs []coolifyDatabase
+	if err := json.Unmarshal(body, &dbs); err != nil {
+		return nil, fmt.Errorf("list databases: decode: %w", err)
+	}
+	used := map[int]bool{}
+	for _, db := range dbs {
+		if db.PublicPort >= portStart && db.PublicPort <= portEnd {
+			used[db.PublicPort] = true
+		}
+	}
+	return used, nil
+}
+
 // createDatabase creates a managed database of dbType ("postgresql" | "redis")
 // on the configured server/project/environment and returns its UUID.
-func (c *CoolifyClient) createDatabase(dbType, name string) (string, error) {
+// Pass publicPort > 0 to make the database publicly accessible on that port.
+// extra is merged into the payload (use for credentials, image overrides, etc.).
+func (c *CoolifyClient) createDatabase(dbType, name string, publicPort int, extra map[string]any) (string, error) {
 	payload := map[string]any{
-		"server_uuid":      c.serverUUID,
-		"project_uuid":     c.projectUUID,
-		"environment_uuid": c.environmentUUID,
-		"name":             name,
-		"instant_deploy":   true,
+		"server_uuid":    c.serverUUID,
+		"project_uuid":   c.projectUUID,
+		"name":           name,
+		"instant_deploy": true,
+	}
+	// Coolify requires either environment_uuid or environment_name. Prefer UUID
+	// when configured; fall back to the default environment name "production".
+	if c.environmentUUID != "" {
+		payload["environment_uuid"] = c.environmentUUID
+	} else {
+		payload["environment_name"] = "production"
+	}
+	if publicPort > 0 {
+		payload["is_public"] = true
+		payload["public_port"] = publicPort
+	}
+	for k, v := range extra {
+		payload[k] = v
 	}
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequest(http.MethodPost, c.baseURL+"/api/v1/databases/"+dbType, bytes.NewReader(body))
@@ -396,6 +558,7 @@ type coolifyDatabase struct {
 	PostgresPassword string `json:"postgres_password"`
 	PostgresDB       string `json:"postgres_db"`
 	RedisPassword    string `json:"redis_password"`
+	PublicPort       int    `json:"public_port"`
 }
 
 func (c *CoolifyClient) getDatabase(uuid string) (coolifyDatabase, error) {
@@ -417,35 +580,85 @@ func (c *CoolifyClient) getDatabase(uuid string) (coolifyDatabase, error) {
 	return db, json.Unmarshal(body, &db)
 }
 
-// CreatePostgres provisions a Postgres database and returns (uuid, connection envs).
+// CreatePostgres provisions a public Postgres database and returns (uuid, connection envs).
+// Credentials are generated locally and passed to Coolify at creation time so they are
+// always known immediately — no polling for Coolify to populate them.
 func (c *CoolifyClient) CreatePostgres(slug string) (string, map[string]string, error) {
-	uuid, err := c.createDatabase("postgresql", slug+"-db")
+	serverHost, err := c.getServerIP(c.serverUUID)
+	if err != nil {
+		return "", nil, fmt.Errorf("get target server IP: %w", err)
+	}
+
+	usedPorts, err := c.listDatabasePublicPorts(c.dbPortStart, c.dbPortEnd)
+	if err != nil {
+		log.Printf("[coolify] CreatePostgres: could not list used ports (will try first port): %v", err)
+		usedPorts = map[int]bool{}
+	}
+
+	publicPort := 0
+	for p := c.dbPortStart; p <= c.dbPortEnd; p++ {
+		if !usedPorts[p] {
+			publicPort = p
+			break
+		}
+	}
+	if publicPort == 0 {
+		return "", nil, fmt.Errorf("no free public port in range %d-%d", c.dbPortStart, c.dbPortEnd)
+	}
+
+	dbUser := slugToDBIdentifier(slug)
+	dbPass := generateDBPassword(24)
+	dbName := dbUser
+
+	dbUUID, err := c.createDatabase("postgresql", slug+"-db", publicPort, map[string]any{
+		"postgres_user":     dbUser,
+		"postgres_password": dbPass,
+		"postgres_db":       dbName,
+	})
 	if err != nil {
 		return "", nil, err
 	}
-	db, err := c.getDatabase(uuid)
-	if err != nil {
-		log.Printf("[coolify] CreatePostgres: get details failed: %v", err)
+
+	// Best-effort: wait up to 30s for Coolify to populate internal_db_url.
+	var internalURL string
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		db, err := c.getDatabase(dbUUID)
+		if err == nil && db.InternalDBURL != "" {
+			internalURL = db.InternalDBURL
+			break
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(3 * time.Second)
 	}
-	envs := map[string]string{}
-	if db.InternalDBURL != "" {
-		envs["DATABASE_URL"] = db.InternalDBURL
+
+	externalURL := (&url.URL{
+		Scheme: "postgresql",
+		User:   url.UserPassword(dbUser, dbPass),
+		Host:   fmt.Sprintf("%s:%d", serverHost, publicPort),
+		Path:   "/" + dbName,
+	}).String()
+
+	envs := map[string]string{
+		"POSTGRES_HOST":         serverHost,
+		"POSTGRES_PORT":         fmt.Sprintf("%d", publicPort),
+		"POSTGRES_USER":         dbUser,
+		"POSTGRES_PASSWORD":     dbPass,
+		"POSTGRES_DB":           dbName,
+		"DATABASE_EXTERNAL_URL": externalURL,
 	}
-	if db.PostgresUser != "" {
-		envs["POSTGRES_USER"] = db.PostgresUser
+	if internalURL != "" {
+		envs["DATABASE_URL"] = internalURL
 	}
-	if db.PostgresPassword != "" {
-		envs["POSTGRES_PASSWORD"] = db.PostgresPassword
-	}
-	if db.PostgresDB != "" {
-		envs["POSTGRES_DB"] = db.PostgresDB
-	}
-	return uuid, envs, nil
+
+	return dbUUID, envs, nil
 }
 
 // CreateRedis provisions a Redis instance and returns (uuid, connection envs).
 func (c *CoolifyClient) CreateRedis(slug string) (string, map[string]string, error) {
-	uuid, err := c.createDatabase("redis", slug+"-redis")
+	uuid, err := c.createDatabase("redis", slug+"-redis", 0, nil)
 	if err != nil {
 		return "", nil, err
 	}
@@ -458,6 +671,211 @@ func (c *CoolifyClient) CreateRedis(slug string) (string, map[string]string, err
 		envs["REDIS_URL"] = db.InternalDBURL
 	}
 	return uuid, envs, nil
+}
+
+// generateBase64Key returns n random bytes encoded as standard base64.
+func generateBase64Key(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// signSupabaseJWT creates a long-lived HS256 JWT for the given Supabase role.
+func signSupabaseJWT(role, jwtSecret string) (string, error) {
+	now := time.Now()
+	claims := jwt.MapClaims{
+		"role": role,
+		"iss":  "supabase",
+		"iat":  now.Unix(),
+		"exp":  now.Add(100 * 365 * 24 * time.Hour).Unix(),
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return tok.SignedString([]byte(jwtSecret))
+}
+
+// createService creates a built-in Coolify service by type name (e.g. "supabase").
+// Coolify generates all credentials via its magic variable system.
+func (c *CoolifyClient) createService(name, serviceType string) (string, error) {
+	payload := map[string]any{
+		"name":           name,
+		"type":           serviceType,
+		"project_uuid":   c.projectUUID,
+		"server_uuid":    c.serverUUID,
+		"instant_deploy": false,
+	}
+	if c.environmentUUID != "" {
+		payload["environment_uuid"] = c.environmentUUID
+	} else {
+		payload["environment_name"] = "production"
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, c.baseURL+"/api/v1/services", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	c.setAuth(req)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("create service: %w", err)
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	log.Printf("[coolify] createService(%s type=%s) status=%d body=%s", name, serviceType, resp.StatusCode, string(respBody))
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("create service: status %d: %s", resp.StatusCode, string(respBody))
+	}
+	var result struct {
+		UUID string `json:"uuid"`
+	}
+	if err := json.Unmarshal(respBody, &result); err != nil || result.UUID == "" {
+		return "", fmt.Errorf("create service: no uuid in response: %s", string(respBody))
+	}
+	return result.UUID, nil
+}
+
+// getServiceEnvs fetches the environment variables Coolify generated for a service.
+// Handles both a flat [{key,value}] array and a wrapped {"data":[...]} response.
+func (c *CoolifyClient) getServiceEnvs(serviceUUID string) (map[string]string, error) {
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/api/v1/services/"+serviceUUID+"/envs", nil)
+	if err != nil {
+		return nil, err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("get service envs: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	log.Printf("[coolify] getServiceEnvs(%s) status=%d body=%s", serviceUUID, resp.StatusCode, string(body))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("get service envs: status %d: %s", resp.StatusCode, string(body))
+	}
+
+	type envEntry struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	var envVars []envEntry
+	if json.Unmarshal(body, &envVars) != nil {
+		// Try wrapped format: {"data": [...]}
+		var wrapped struct {
+			Data []envEntry `json:"data"`
+		}
+		if json.Unmarshal(body, &wrapped) == nil {
+			envVars = wrapped.Data
+		}
+	}
+
+	result := make(map[string]string, len(envVars))
+	for _, e := range envVars {
+		result[e.Key] = e.Value
+	}
+	return result, nil
+}
+
+// getServiceDetail fetches GET /api/v1/services/{uuid} and returns a flat map of all
+// env vars found anywhere in the response (top-level or nested inside service_applications).
+// This is a fallback for when /envs doesn't return the SERVICE_* magic variables.
+func (c *CoolifyClient) getServiceDetail(serviceUUID string) (map[string]string, error) {
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/api/v1/services/"+serviceUUID, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("get service detail: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	log.Printf("[coolify] getServiceDetail(%s) status=%d body=%s", serviceUUID, resp.StatusCode, string(body))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("get service detail: status %d: %s", resp.StatusCode, string(body))
+	}
+
+	// Parse generically — find every "environment_variables" array at any level.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("get service detail: decode: %w", err)
+	}
+
+	type envEntry struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	result := make(map[string]string)
+	collectEnvs := func(data json.RawMessage) {
+		var entries []envEntry
+		if json.Unmarshal(data, &entries) == nil {
+			for _, e := range entries {
+				if e.Key != "" {
+					result[e.Key] = e.Value
+				}
+			}
+		}
+	}
+
+	if ev, ok := raw["environment_variables"]; ok {
+		collectEnvs(ev)
+	}
+	// Check service_applications array for per-app env vars.
+	if apps, ok := raw["service_applications"]; ok {
+		var appList []map[string]json.RawMessage
+		if json.Unmarshal(apps, &appList) == nil {
+			for _, app := range appList {
+				if ev, ok := app["environment_variables"]; ok {
+					collectEnvs(ev)
+				}
+			}
+		}
+	}
+	return result, nil
+}
+
+// startService starts a Coolify service. Tries GET first (Coolify's standard pattern for
+// lifecycle actions), then falls back to POST if GET returns a non-success status.
+func (c *CoolifyClient) startService(uuid string) error {
+	endpoint := c.baseURL + "/api/v1/services/" + uuid + "/start"
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		req, err := http.NewRequest(method, endpoint, nil)
+		if err != nil {
+			return err
+		}
+		c.setAuth(req)
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return fmt.Errorf("start service (%s): %w", method, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		log.Printf("[coolify] startService(%s) method=%s status=%d body=%s", uuid, method, resp.StatusCode, string(body))
+		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusAccepted {
+			return nil
+		}
+	}
+	return fmt.Errorf("start service: both GET and POST returned non-success (see logs above)")
+}
+
+// DeleteService removes a Coolify service and its volumes.
+func (c *CoolifyClient) DeleteService(uuid string) error {
+	req, err := http.NewRequest(http.MethodDelete,
+		c.baseURL+"/api/v1/services/"+uuid+"?delete_configurations=true&delete_volumes=true", nil)
+	if err != nil {
+		return err
+	}
+	c.setAuth(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("delete service: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("delete service: status %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
 }
 
 // GetApplicationStatus returns the current status string from Coolify for an app.

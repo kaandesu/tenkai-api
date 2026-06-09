@@ -32,7 +32,8 @@ type Deployer struct {
 }
 
 func New(db *database.Service, cfg *Config, mailer *email.Client) *Deployer {
-	coolify := NewCoolifyClient(cfg.CoolifyURL, cfg.CoolifyToken, cfg.CoolifyProjectUUID, cfg.CoolifyEnvironmentUUID, cfg.CoolifyServerUUID, cfg.CoolifyPrivateKeyUUID)
+	coolify := NewCoolifyClient(cfg.CoolifyURL, cfg.CoolifyToken, cfg.CoolifyProjectUUID, cfg.CoolifyEnvironmentUUID, cfg.CoolifyServerUUID, cfg.CoolifyPrivateKeyUUID).
+		WithDBPortRange(cfg.DBPortStart, cfg.DBPortEnd)
 	return &Deployer{db: db, cfg: cfg, coolify: coolify, mailer: mailer}
 }
 

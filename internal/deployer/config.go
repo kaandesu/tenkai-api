@@ -3,6 +3,7 @@ package deployer
 import (
 	"founders-toolkit-api/internal/config"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -22,6 +23,8 @@ type Config struct {
 	GiteaSSHHost           string
 	TemplatePort           int
 	CoolifyPrivateKeyUUID  string
+	DBPortStart            int
+	DBPortEnd              int
 }
 
 func NewConfig(appCfg *config.AppConfig) (*Config, error) {
@@ -55,6 +58,19 @@ func NewConfig(appCfg *config.AppConfig) (*Config, error) {
 		serverUUID = v
 	}
 
+	dbPortStart := 54321
+	if v := os.Getenv("COOLIFY_DB_PORT_START"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			dbPortStart = n
+		}
+	}
+	dbPortEnd := 54399
+	if v := os.Getenv("COOLIFY_DB_PORT_END"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > dbPortStart {
+			dbPortEnd = n
+		}
+	}
+
 	return &Config{
 		Enabled:                appCfg.Deployer.Enabled,
 		WorkerCount:            workerCount,
@@ -81,5 +97,7 @@ func NewConfig(appCfg *config.AppConfig) (*Config, error) {
 			}
 			return appCfg.Deployer.CoolifyPrivateKeyUUID
 		}(),
+		DBPortStart: dbPortStart,
+		DBPortEnd:   dbPortEnd,
 	}, nil
 }
