@@ -195,7 +195,7 @@ func (s *Server) registerRoutes() {
 		projectGroup.POST("/:slug/apply-env", projects.RequireCredits(s.db, s.appCfg), projects.ApplyEnv(s.db, s.appCfg))
 
 		// Env + add-ons are FREE (no credit gate).
-		projectGroup.GET("/:slug/env", projects.GetEnvs(s.db))
+		projectGroup.GET("/:slug/env", projects.GetEnvs(s.db, s.appCfg))
 		projectGroup.PUT("/:slug/env", projects.SetEnv(s.db))
 		projectGroup.DELETE("/:slug/env/:key", projects.DeleteEnv(s.db))
 		projectGroup.GET("/:slug/addons", projects.ListAddons(s.db))
@@ -205,6 +205,7 @@ func (s *Server) registerRoutes() {
 		projectGroup.POST("/:slug/analytics/enable", projects.RequireAnalyticsCost(s.db, s.appCfg), projects.EnableAnalyticsHandler(s.db, s.appCfg))
 		projectGroup.GET("/:slug/analytics", projects.GetAnalyticsHandler(s.db, s.appCfg))
 
+		projectGroup.GET("/:slug/connection", projects.GetConnectionInfo(s.db))
 	}
 
 	// Tenkai agent threads + billing
