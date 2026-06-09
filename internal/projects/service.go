@@ -146,11 +146,67 @@ func ProvisionAddon(db *database.Service, appCfg *config.AppConfig, p *models.Pr
 	return addon, nil
 }
 
+// ProvisionDatabaseTemplate provisions a native Coolify database for a marketplace
+// template with category=="database". Stores connection details as encrypted env vars
+// and sets the project live. Intended to be called in a goroutine.
+func ProvisionDatabaseTemplate(db *database.Service, appCfg *config.AppConfig, p *models.Project) error {
+	cc := coolifyClient(appCfg)
+
+	// NOTE: Supabase is NOT here — it has its own deploy path (DeploySupabase)
+	// using the official vendored docker-compose tree, routed earlier in
+	// StartTemplateDeploy.
+	type dbProvisionFn func(string) (string, map[string]string, error)
+	provisioners := map[string]dbProvisionFn{
+		"postgres": cc.CreatePostgres,
+	}
+	provision, ok := provisioners[p.TemplateSlug]
+	if !ok {
+		err := fmt.Errorf("no database provisioner for template %q", p.TemplateSlug)
+		_ = db.UpdateProjectStatus(p.ID, "failed", err.Error())
+		return err
+	}
+
+	uuid, envs, err := provision(p.Slug)
+	if err != nil {
+		_ = db.UpdateProjectStatus(p.ID, "failed", "provision failed: "+err.Error())
+		return err
+	}
+
+	for k, v := range envs {
+		if enc, encErr := crypto.Encrypt(v, secretKey()); encErr == nil {
+			_ = db.UpsertProjectEnv(&models.ProjectEnv{
+				ProjectID: p.ID, Key: k, Value: enc, IsSecret: true, Source: "addon",
+			})
+		}
+	}
+
+	p.CoolifyAppUUID = uuid
+	if extURL := envs["DATABASE_EXTERNAL_URL"]; extURL != "" {
+		p.FQDN = extURL
+	}
+	p.Status = "live"
+	if err := db.UpdateProject(p); err != nil {
+		return fmt.Errorf("update project after provision: %w", err)
+	}
+	return nil
+}
+
 // Destroy deletes the Coolify app and removes the project (cascades env/addons).
 func Destroy(db *database.Service, appCfg *config.AppConfig, p *models.Project) error {
 	if p.CoolifyAppUUID != "" {
-		if err := coolifyClient(appCfg).DeleteApp(p.CoolifyAppUUID); err != nil {
-			log.Printf("[projects] Coolify DeleteApp failed for %s: %v", p.Slug, err)
+		cc := coolifyClient(appCfg)
+		switch p.TemplateSlug {
+		case "supabase", "":
+			// Supabase now deploys as a docker-compose application (vendored
+			// official tree), not a Coolify native service, so it deletes like
+			// any other git-compose app.
+			if err := cc.DeleteApp(p.CoolifyAppUUID); err != nil {
+				log.Printf("[projects] Coolify DeleteApp failed for %s: %v", p.Slug, err)
+			}
+		default:
+			if err := cc.DeleteDatabase(p.CoolifyAppUUID); err != nil {
+				log.Printf("[projects] Coolify DeleteDatabase failed for %s: %v", p.Slug, err)
+			}
 		}
 	}
 	return db.DeleteProject(p.ID)

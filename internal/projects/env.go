@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"founders-toolkit-api/internal/config"
 	"founders-toolkit-api/internal/crypto"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/response"
@@ -21,12 +22,15 @@ type envOut struct {
 }
 
 // GetEnvs handles GET /projects/:slug/env — returns keys with masked values.
-func GetEnvs(db *database.Service) gin.HandlerFunc {
+func GetEnvs(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		p, _, ok := ownedProject(c, db)
 		if !ok {
 			return
 		}
+		// Older Supabase projects only stored 6 vars; lazily backfill the full set
+		// from the committed .env so the ENV list matches Coolify. Idempotent.
+		BackfillSupabaseEnv(db, appCfg, &p)
 		envs, err := db.GetProjectEnvs(p.ID)
 		if err != nil {
 			response.Respond(c, http.StatusInternalServerError, "Failed to load env vars", nil)

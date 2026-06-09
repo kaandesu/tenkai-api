@@ -2,6 +2,7 @@ package projects
 
 import (
 	"founders-toolkit-api/internal/config"
+	"founders-toolkit-api/internal/crypto"
 	"founders-toolkit-api/internal/database"
 	"founders-toolkit-api/internal/deployer"
 	"founders-toolkit-api/internal/posthog"
@@ -323,6 +324,65 @@ func GetAnalyticsHandler(db *database.Service, appCfg *config.AppConfig) gin.Han
 			return
 		}
 		response.Respond(c, http.StatusOK, "Analytics", data)
+	}
+}
+
+// GetConnectionInfo handles GET /projects/:slug/connection — returns decrypted connection
+// details for database-template projects so users can copy their credentials.
+func GetConnectionInfo(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		if p.TemplateSlug == "" {
+			response.Respond(c, http.StatusNotFound, "No connection details for this project", nil)
+			return
+		}
+		envs, err := db.GetProjectEnvs(p.ID)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to load credentials", nil)
+			return
+		}
+		envMap := make(map[string]models.ProjectEnv, len(envs))
+		for _, e := range envs {
+			envMap[e.Key] = e
+		}
+		get := func(k string) string {
+			if e, ok := envMap[k]; ok && e.Value != "" {
+				if plain, decErr := crypto.Decrypt(e.Value, secretKey()); decErr == nil {
+					return plain
+				}
+			}
+			return ""
+		}
+		switch p.TemplateSlug {
+		case "supabase":
+			base := strings.TrimRight(get("SUPABASE_URL"), "/")
+			response.Respond(c, http.StatusOK, "Connection info", gin.H{
+				"type":               "supabase",
+				"url":                base,
+				"anon_key":           get("SUPABASE_ANON_KEY"),
+				"service_role_key":   get("SUPABASE_SERVICE_ROLE_KEY"),
+				"dashboard_url":      base,
+				"dashboard_user":     get("DASHBOARD_USER"),
+				"dashboard_password": get("DASHBOARD_PASSWORD"),
+				"postgres_password":  get("POSTGRES_PASSWORD"),
+				"rest_url":           base + "/rest/v1",
+				"auth_url":           base + "/auth/v1",
+				"storage_url":        base + "/storage/v1",
+			})
+		default:
+			response.Respond(c, http.StatusOK, "Connection info", gin.H{
+				"type":           p.TemplateSlug,
+				"host":           get("POSTGRES_HOST"),
+				"port":           get("POSTGRES_PORT"),
+				"user":           get("POSTGRES_USER"),
+				"password":       get("POSTGRES_PASSWORD"),
+				"db_name":        get("POSTGRES_DB"),
+				"connection_url": get("DATABASE_EXTERNAL_URL"),
+			})
+		}
 	}
 }
 

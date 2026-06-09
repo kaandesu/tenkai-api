@@ -49,17 +49,39 @@ func StartTemplateDeploy(db *database.Service, appCfg *config.AppConfig, userID 
 
 	slug := uniqueSlug(db, tmpl.Name)
 	p := models.Project{
-		UserID: userID,
-		Slug:   slug,
-		Name:   tmpl.Name,
-		Source: "marketplace",
-		Status: "deploying",
+		UserID:       userID,
+		Slug:         slug,
+		Name:         tmpl.Name,
+		Source:       "marketplace",
+		Status:       "deploying",
+		TemplateSlug: tmpl.Slug,
 	}
 	if err := db.CreateProject(&p); err != nil {
 		return p, fmt.Errorf("create project: %w", err)
 	}
 
 	_ = db.ChargeCredits(userID, DeployCost(appCfg), "deploy", p.Slug, &p.ID)
+
+	// Supabase ships as a vendored official docker-compose stack (not Coolify's
+	// native service type). It has its own deploy path: generate secrets, write
+	// the full tree + .env to Gitea, deploy via the compose build pack.
+	if tmpl.Slug == "supabase" {
+		go func(p models.Project) {
+			if err := DeploySupabase(db, appCfg, &p); err != nil {
+				log.Printf("[projects] DeploySupabase failed for %s: %v", p.Slug, err)
+			}
+		}(p)
+		return p, nil
+	}
+
+	if tmpl.Category == "database" {
+		go func(p models.Project) {
+			if err := ProvisionDatabaseTemplate(db, appCfg, &p); err != nil {
+				log.Printf("[projects] ProvisionDatabaseTemplate failed for %s: %v", p.Slug, err)
+			}
+		}(p)
+		return p, nil
+	}
 
 	go func(p models.Project, tmpl models.MarketplaceTemplate) {
 		ctx := context.Background()
