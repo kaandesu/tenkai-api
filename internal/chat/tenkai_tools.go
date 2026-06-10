@@ -78,6 +78,11 @@ type ScanRepoArgs struct {
 	OriginURL string `json:"origin_url"`
 }
 
+type SetAutoSyncArgs struct {
+	Slug    string `json:"slug"`
+	Enabled bool   `json:"enabled"`
+}
+
 type DeployMarketplaceArgs struct {
 	TemplateSlug string `json:"template_slug"`
 }
@@ -249,6 +254,35 @@ func BuildTenkaiTools(db *database.Service, userID int64, appCfg *config.AppConf
 					return ActionResult{Status: "error", Message: err.Error()}, nil
 				}
 				return ActionResult{Status: "ok", Message: "Resync queued — pulling latest code and redeploying.", Slug: p.Slug}, nil
+			},
+		),
+
+		agents.NewFunctionTool(
+			"set_auto_sync",
+			"Turn auto-deploy on or off for a project. When ON, every push to the project's deployed branch (via the GitHub App) automatically merges and redeploys; each auto-deploy costs credits (see AUTO-DEPLOY in the prompt). Toggling is free. Only works for GitHub-connected repos where the Tenkai GitHub App is installed (private repos). Flip enabled=true to turn on, false to turn off.",
+			func(ctx context.Context, args SetAutoSyncArgs) (ActionResult, error) {
+				p, err := loadOwned(db, userID, args.Slug)
+				if err != nil {
+					return ActionResult{Status: "error", Message: err.Error()}, nil
+				}
+				if args.Enabled && p.GithubInstallationID == 0 {
+					return ActionResult{Status: "error", Message: "Auto-deploy needs the Tenkai GitHub App installed on this repo (private GitHub repos). For public-URL imports, use resync to pull new commits.", Slug: p.Slug}, nil
+				}
+				if p.AutoSyncEnabled == args.Enabled {
+					state := "off"
+					if args.Enabled {
+						state = "on"
+					}
+					return ActionResult{Status: "ok", Message: "Auto-deploy is already " + state + " for this project.", Slug: p.Slug}, nil
+				}
+				p.AutoSyncEnabled = args.Enabled
+				if err := db.UpdateProject(&p); err != nil {
+					return ActionResult{Status: "error", Message: err.Error()}, nil
+				}
+				if args.Enabled {
+					return ActionResult{Status: "ok", Message: fmt.Sprintf("Auto-deploy is ON. Every push to %s will redeploy automatically (each auto-deploy costs %d credits).", p.DefaultBranch, projects.AutoSyncCost(appCfg)), Slug: p.Slug}, nil
+				}
+				return ActionResult{Status: "ok", Message: "Auto-deploy is OFF. Pushes won't redeploy until you turn it back on or resync manually.", Slug: p.Slug}, nil
 			},
 		),
 
