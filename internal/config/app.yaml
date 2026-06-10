@@ -1,6 +1,6 @@
 user:
-  # VibeCloud Phase 1: seed generous free credits (deploy=50, add-on=50).
-  starting_credits: 5000
+  # VibeCloud Phase 1: seed free credits (deploy=50, add-on=50).
+  starting_credits: 500
 
 auth:
   access_token_expiry_minutes: 15
