@@ -7,7 +7,7 @@ type BuildTask struct {
 	CompanyID   int64      `json:"company_id" gorm:"column:company_id;not null"`
 	CompanySlug string     `json:"company_slug" gorm:"column:company_slug;not null"`
 	ProjectID   *int64     `json:"project_id,omitempty" gorm:"column:project_id"`
-	TaskType    string     `json:"task_type,omitempty" gorm:"column:task_type;default:analyze"` // analyze | resync
+	TaskType    string     `json:"task_type,omitempty" gorm:"column:task_type;default:analyze"` // analyze | resync | autosync | inject_analytics
 	RepoURL     string     `json:"repo_url" gorm:"column:repo_url;not null"`
 	Status      string     `json:"status" gorm:"column:status;default:queued"`
 	WorkerID    string     `json:"worker_id,omitempty" gorm:"column:worker_id"`
