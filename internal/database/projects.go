@@ -52,6 +52,22 @@ func (s *Service) GetProjectsByOriginURL(originURL string, userID int64) ([]mode
 	return ps, err
 }
 
+// GetProjectByGithubRepoID finds a user's project for a given GitHub repo id,
+// used to avoid creating duplicate drafts for the same repo.
+func (s *Service) GetProjectByGithubRepoID(userID, repoID int64) (models.Project, error) {
+	var p models.Project
+	err := s.DB.Where("user_id = ? AND github_repo_id = ?", userID, repoID).First(&p).Error
+	return p, err
+}
+
+// GetProjectsByGithubRepoID returns every project bound to a GitHub repo id,
+// across users. Used by the push webhook to route an event to its project(s).
+func (s *Service) GetProjectsByGithubRepoID(repoID int64) ([]models.Project, error) {
+	var ps []models.Project
+	err := s.DB.Where("github_repo_id = ?", repoID).Find(&ps).Error
+	return ps, err
+}
+
 func (s *Service) UpdateProject(p *models.Project) error {
 	return s.DB.Save(p).Error
 }
