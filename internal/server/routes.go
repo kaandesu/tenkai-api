@@ -28,13 +28,11 @@ import (
 )
 
 var allowedOrigins = []string{
-	"https://trykampai.agentcompany.cloud",
 	"https://kampai.dev",
 	"https://agentcompany.cloud",
 	"http://agentcompany.cloud",
-	"https://app.kampai.dev",
-	"https://demo.kampai.dev",
-	"https://try.kampai.dev",
+	"https://tenkai.kampai.dev",
+	"https://tenkai-api.kampai.dev",
 }
 
 func (s *Server) setupMiddlewares() {
@@ -167,11 +165,27 @@ func (s *Server) registerRoutes() {
 		companyGroup.DELETE("/:id/deploy", deploy.DeleteDeploy(s.db, s.appCfg.Deployer.CoolifyURL, os.Getenv("COOLIFY_TOKEN")))
 	}
 
+	// GitHub App: connect installations + list private repos. The callback is
+	// called by GitHub (no AuthenticateUser) and verified via the signed state.
+	s.router.GET("/github/callback", projects.GithubCallback(s.db))
+	// Push webhook: GitHub-called (no AuthenticateUser), verified via the App
+	// webhook secret. Auto-redeploys opted-in projects on push to their branch.
+	s.router.POST("/github/webhook", projects.GithubWebhook(s.db, s.appCfg))
+	githubGroup := s.router.Group("/github")
+	githubGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		githubGroup.GET("/install", projects.GithubInstallURL())
+		githubGroup.GET("/installations", projects.ListGithubInstallations(s.db))
+		githubGroup.GET("/repos", projects.ListGithubRepos(s.db))
+	}
+
 	// VibeCloud projects: import a repo, analyze/dockerize, deploy, manage env + add-ons.
 	projectGroup := s.router.Group("/projects")
 	projectGroup.Use(auth.AuthenticateUser(s.db))
 	{
-		projectGroup.POST("", projects.RequireCredits(s.db, s.appCfg), projects.ImportProject(s.db, s.appCfg))
+		// Credit gate is enforced inside the handler (public import + deploy charge);
+		// connecting a private repo as a draft is free.
+		projectGroup.POST("", projects.ImportProject(s.db, s.appCfg))
 		projectGroup.GET("", projects.ListProjects(s.db))
 
 		// Marketplace must be registered before /:slug so "templates" is not
@@ -180,8 +194,11 @@ func (s *Server) registerRoutes() {
 		projectGroup.POST("/templates/:templateSlug", projects.RequireCredits(s.db, s.appCfg), projects.DeployTemplate(s.db, s.appCfg))
 
 		projectGroup.GET("/:slug", projects.GetProject(s.db))
+		projectGroup.POST("/:slug/deploy-draft", projects.DeployDraftProject(s.db, s.appCfg))
 		projectGroup.POST("/:slug/redeploy", projects.RequireCredits(s.db, s.appCfg), projects.RedeployProject(s.db, s.appCfg))
 		projectGroup.POST("/:slug/resync", projects.RequireCredits(s.db, s.appCfg), projects.ResyncProject(s.db, s.appCfg))
+		// Auto-sync toggle is free (no credit gate); push-triggered syncs are free.
+		projectGroup.PUT("/:slug/auto-sync", projects.SetAutoSync(s.db))
 		projectGroup.DELETE("/:slug", projects.DeleteProject(s.db, s.appCfg))
 
 		// Stats + logs (analytics/monitoring) + lifecycle
