@@ -49,16 +49,48 @@ func ImportProject(db *database.Service, appCfg *config.AppConfig) gin.HandlerFu
 		user := c.MustGet("user").(models.User)
 
 		var body struct {
-			OriginURL string `json:"origin_url" binding:"required"`
-			Name      string `json:"name"`
+			OriginURL      string `json:"origin_url"`
+			Name           string `json:"name"`
+			InstallationID int64  `json:"installation_id"` // private path (GitHub App)
+			RepoFullName   string `json:"repo_full_name"`  // 'owner/repo'
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
 			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
+
+		// Private path: a GitHub App installation + repo were chosen. We create a
+		// draft (connected, not deployed) — the deploy is kicked off from the
+		// project's chat. Idempotent on the repo so re-picking opens the same draft.
+		if body.InstallationID != 0 && strings.TrimSpace(body.RepoFullName) != "" {
+			ref, err := resolvePrivateRepo(c.Request.Context(), db, user.ID, body.InstallationID, body.RepoFullName)
+			if err != nil {
+				response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+				return
+			}
+			if existing, err := db.GetProjectByGithubRepoID(user.ID, ref.RepoID); err == nil {
+				response.Respond(c, http.StatusOK, "Project already connected", existing)
+				return
+			}
+			p, err := CreateDraftProject(db, user.ID, ref)
+			if err != nil {
+				response.Respond(c, http.StatusInternalServerError, "Failed to create project", nil)
+				return
+			}
+			response.Respond(c, http.StatusAccepted, "Repo connected", p)
+			return
+		}
+
+		// Public path (unchanged): import by URL — deploys immediately, so charge.
 		origin := strings.TrimSpace(body.OriginURL)
 		if !strings.HasPrefix(origin, "http://") && !strings.HasPrefix(origin, "https://") {
 			response.Respond(c, http.StatusBadRequest, "origin_url must be a public http(s) git URL", nil)
+			return
+		}
+		if cost := DeployCost(appCfg); user.Credits < int64(cost) {
+			c.AbortWithStatusJSON(http.StatusPaymentRequired, gin.H{
+				"error": "insufficient credits", "required": cost, "available": user.Credits,
+			})
 			return
 		}
 
@@ -133,6 +165,30 @@ func ResyncProject(db *database.Service, appCfg *config.AppConfig) gin.HandlerFu
 			return
 		}
 		response.Respond(c, http.StatusAccepted, "Resync queued", nil)
+	}
+}
+
+// SetAutoSync handles PUT /projects/:slug/auto-sync — toggle push-triggered
+// auto-redeploy. Free, no credit gate. Body: {"enabled": bool}.
+func SetAutoSync(db *database.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, _, ok := ownedProject(c, db)
+		if !ok {
+			return
+		}
+		var body struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.Respond(c, http.StatusBadRequest, "enabled (bool) is required", nil)
+			return
+		}
+		p.AutoSyncEnabled = body.Enabled
+		if err := db.UpdateProject(&p); err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to update auto-sync", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Auto-sync updated", gin.H{"auto_sync_enabled": p.AutoSyncEnabled})
 	}
 }
 

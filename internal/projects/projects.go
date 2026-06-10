@@ -114,6 +114,24 @@ func queueResync(db *database.Service, p *models.Project) error {
 	return db.CreateBuildTask(task)
 }
 
+// queueAutoSync creates a build task for the push-triggered, agentless sync:
+// merge the latest origin on top of our scaffolding and redeploy from HEAD.
+// Unlike resync it never falls back to the agent, so it stays free.
+func queueAutoSync(db *database.Service, p *models.Project) error {
+	pid := p.ID
+	task := &models.BuildTask{
+		ID:          uuid.New().String(),
+		CompanyID:   0,
+		CompanySlug: p.Slug,
+		ProjectID:   &pid,
+		TaskType:    "autosync",
+		RepoURL:     p.GiteaRepoURL,
+		Status:      "queued",
+		MaxRetries:  1,
+	}
+	return db.CreateBuildTask(task)
+}
+
 // queueInjectAnalytics creates a build task that runs the agent to inject the
 // PostHog snippet into the project's code based on its detected stack.
 func queueInjectAnalytics(db *database.Service, p *models.Project) error {
@@ -154,8 +172,18 @@ func queueDeploy(db *database.Service, p *models.Project) error {
 // importGiteaRepo migrates the user's public repo into our Gitea org. Returns the
 // authenticated clone URL the supervisor/deployer use plus the default branch.
 func importGiteaRepo(ctx context.Context, appCfg *config.AppConfig, slug, originURL string) (repoURL, branch string, err error) {
+	return importGiteaRepoAuth(ctx, appCfg, slug, originURL, "")
+}
+
+// importGiteaRepoAuth is importGiteaRepo with an optional GitHub App installation
+// token, used to migrate private source repos over HTTPS. Empty token = public.
+func importGiteaRepoAuth(ctx context.Context, appCfg *config.AppConfig, slug, originURL, installationToken string) (repoURL, branch string, err error) {
 	gc := giteaClient(appCfg)
-	repoURL, branch, _, err = gc.MigrateRepo(ctx, slug, originURL)
+	authUser := ""
+	if installationToken != "" {
+		authUser = "x-access-token"
+	}
+	repoURL, branch, _, err = gc.MigrateRepoAuth(ctx, slug, originURL, authUser, installationToken)
 	if err != nil {
 		return "", "", err
 	}

@@ -31,35 +31,106 @@ func StartImport(db *database.Service, appCfg *config.AppConfig, userID int64, o
 		OriginURL: origin,
 		Status:    "importing",
 	}
+	return startImport(db, appCfg, p)
+}
+
+// CreateDraftProject records a private GitHub repo as a "draft" project — it is
+// connected but not yet deployed. No clone, no credit charge. A greeting is
+// seeded into the project's chat thread offering to deploy it. The deploy is
+// kicked off later by DeployDraft (from the chat's Deploy button).
+func CreateDraftProject(db *database.Service, userID int64, repo githubRepoRef) (models.Project, error) {
+	name := repo.Name()
+	p := models.Project{
+		UserID:               userID,
+		Slug:                 uniqueSlug(db, name),
+		Name:                 name,
+		Source:               "github",
+		OriginURL:            repo.CloneURL,
+		DefaultBranch:        repo.DefaultBranch,
+		Status:               "draft",
+		GithubInstallationID: repo.InstallationID,
+		GithubRepoFullName:   repo.FullName,
+		GithubRepoID:         repo.RepoID,
+		IsPrivate:            true,
+	}
+	if err := db.CreateProject(&p); err != nil {
+		return p, err
+	}
+	seedDraftGreeting(db, &p)
+	return p, nil
+}
+
+// seedDraftGreeting drops an assistant message into the draft's chat thread with
+// a deploy_prompt widget that renders the Deploy button.
+func seedDraftGreeting(db *database.Service, p *models.Project) {
+	label := p.GithubRepoFullName
+	if label == "" {
+		label = p.Name
+	}
+	content := fmt.Sprintf(
+		"I connected **%s** from GitHub. Whenever you're ready, I'll dockerize it and ship it live — no config needed to start.\n\n<deploy_prompt>{\"slug\":\"%s\"}</deploy_prompt>",
+		label, p.Slug,
+	)
+	if err := db.SaveTenkaiMessage(&models.TenkaiMessage{
+		UserID: p.UserID, ProjectID: &p.ID, Role: "assistant", Content: content,
+	}); err != nil {
+		log.Printf("[projects] seed draft greeting failed for %s: %v", p.Slug, err)
+	}
+}
+
+// DeployDraft transitions a draft project into the live import→analyze→deploy
+// pipeline. Charges the deploy (like a first deploy) and runs it asynchronously.
+func DeployDraft(db *database.Service, appCfg *config.AppConfig, userID int64, p *models.Project) error {
+	_ = db.ChargeCredits(userID, DeployCost(appCfg), "deploy", p.Slug, &p.ID)
+	_ = db.UpdateProjectStatus(p.ID, "importing", "")
+	pc := *p
+	pc.Status = "importing"
+	go runImportPipeline(db, appCfg, pc)
+	return nil
+}
+
+// startImport persists the project, charges the deploy, and runs the async
+// import (minting a GitHub App token first for private repos).
+func startImport(db *database.Service, appCfg *config.AppConfig, p models.Project) (models.Project, error) {
 	if err := db.CreateProject(&p); err != nil {
 		return p, err
 	}
 
 	// Importing kicks off the first deploy — charge it (ledger row kind=deploy).
-	_ = db.ChargeCredits(userID, DeployCost(appCfg), "deploy", p.Slug, &p.ID)
+	_ = db.ChargeCredits(p.UserID, DeployCost(appCfg), "deploy", p.Slug, &p.ID)
 
-	go func(p models.Project) {
-		ctx := context.Background()
-		repoURL, branch, err := importGiteaRepo(ctx, appCfg, p.Slug, p.OriginURL)
-		if err != nil {
-			log.Printf("[projects] import failed for %s: %v", p.Slug, err)
-			_ = db.UpdateProjectStatus(p.ID, "failed", "import failed: "+err.Error())
-			return
-		}
-		p.GiteaRepoURL = repoURL
-		p.DefaultBranch = branch
-		p.Status = "analyzing"
-		if err := db.UpdateProject(&p); err != nil {
-			log.Printf("[projects] update after import failed for %s: %v", p.Slug, err)
-			return
-		}
-		if err := queueAnalyze(db, &p); err != nil {
-			log.Printf("[projects] queueAnalyze failed for %s: %v", p.Slug, err)
-			_ = db.UpdateProjectStatus(p.ID, "failed", "could not queue analysis")
-		}
-	}(p)
+	go runImportPipeline(db, appCfg, p)
 
 	return p, nil
+}
+
+// runImportPipeline clones the repo into Gitea (authenticating private repos
+// with a GitHub App token) and queues the analyze step. Runs in a goroutine.
+func runImportPipeline(db *database.Service, appCfg *config.AppConfig, p models.Project) {
+	ctx := context.Background()
+	token, err := installationTokenFor(ctx, &p)
+	if err != nil {
+		log.Printf("[projects] import failed for %s: %v", p.Slug, err)
+		_ = db.UpdateProjectStatus(p.ID, "failed", "github auth failed: "+err.Error())
+		return
+	}
+	repoURL, branch, err := importGiteaRepoAuth(ctx, appCfg, p.Slug, p.OriginURL, token)
+	if err != nil {
+		log.Printf("[projects] import failed for %s: %v", p.Slug, err)
+		_ = db.UpdateProjectStatus(p.ID, "failed", "import failed: "+err.Error())
+		return
+	}
+	p.GiteaRepoURL = repoURL
+	p.DefaultBranch = branch
+	p.Status = "analyzing"
+	if err := db.UpdateProject(&p); err != nil {
+		log.Printf("[projects] update after import failed for %s: %v", p.Slug, err)
+		return
+	}
+	if err := queueAnalyze(db, &p); err != nil {
+		log.Printf("[projects] queueAnalyze failed for %s: %v", p.Slug, err)
+		_ = db.UpdateProjectStatus(p.ID, "failed", "could not queue analysis")
+	}
 }
 
 // DeployCost is the credit cost of a user-initiated deploy/redeploy.
@@ -68,6 +139,14 @@ func DeployCost(appCfg *config.AppConfig) int {
 		return appCfg.Billing.DeployCost
 	}
 	return 50
+}
+
+// AutoSyncCost is the credit cost of a single push-triggered auto-deploy.
+func AutoSyncCost(appCfg *config.AppConfig) int {
+	if appCfg.Billing.AutoSyncCost > 0 {
+		return appCfg.Billing.AutoSyncCost
+	}
+	return 20
 }
 
 // QueueDeploy queues a (re)deploy for a project — FREE/internal (used by env +
