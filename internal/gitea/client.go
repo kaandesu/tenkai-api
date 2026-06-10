@@ -95,19 +95,29 @@ func (c *Client) ForkTemplate(ctx context.Context, slug, templateOwner, template
 // org under the given slug as a regular (non-mirror) repo, so the agent can
 // commit deployment scaffolding on top. Idempotent. Returns (cloneURL, defaultBranch, created, err).
 func (c *Client) MigrateRepo(ctx context.Context, slug, cloneAddr string) (string, string, bool, error) {
+	return c.MigrateRepoAuth(ctx, slug, cloneAddr, "", "")
+}
+
+// MigrateRepoAuth is like MigrateRepo but authenticates the source clone with
+// authUsername/authToken (e.g. "x-access-token" + a GitHub App installation
+// token) so private repos can be imported. Empty auth = public behaviour.
+func (c *Client) MigrateRepoAuth(ctx context.Context, slug, cloneAddr, authUsername, authToken string) (string, string, bool, error) {
 	// Idempotent: if it already exists, return it.
 	if info, err := c.getRepoInfo(ctx, c.org, slug); err == nil {
 		log.Printf("[gitea] repo %s/%s already exists: %s", c.org, slug, info.CloneURL)
 		return info.CloneURL, branchOrMain(info.DefaultBranch), false, nil
 	}
 
+	private := authToken != ""
 	reqBody := migrateRepoReq{
-		CloneAddr: cloneAddr,
-		RepoOwner: c.org,
-		RepoName:  slug,
-		Mirror:    false,
-		Private:   false,
-		Service:   "git",
+		CloneAddr:    cloneAddr,
+		RepoOwner:    c.org,
+		RepoName:     slug,
+		Mirror:       false,
+		Private:      private,
+		Service:      "git",
+		AuthUsername: authUsername,
+		AuthPassword: authToken,
 	}
 	log.Printf("[gitea] POST /api/v1/repos/migrate (owner=%s name=%s addr=%s)", c.org, slug, cloneAddr)
 	data, status, err := c.do(ctx, http.MethodPost, "/api/v1/repos/migrate", reqBody)

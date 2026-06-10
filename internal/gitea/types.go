@@ -1,9 +1,9 @@
 package gitea
 
 type IssueCreate struct {
-	Title  string   `json:"title"`
-	Body   string   `json:"body"`
-	Labels []int64  `json:"labels,omitempty"`
+	Title  string  `json:"title"`
+	Body   string  `json:"body"`
+	Labels []int64 `json:"labels,omitempty"`
 }
 
 type Issue struct {
@@ -81,11 +81,13 @@ type repoInfo struct {
 
 // migrateRepoReq mirrors Gitea POST /api/v1/repos/migrate.
 type migrateRepoReq struct {
-	CloneAddr   string `json:"clone_addr"`
-	RepoOwner   string `json:"repo_owner"`
-	RepoName    string `json:"repo_name"`
-	Mirror      bool   `json:"mirror"`
-	Private     bool   `json:"private"`
-	Description string `json:"description,omitempty"`
-	Service     string `json:"service,omitempty"` // "git" for a generic public URL
+	CloneAddr    string `json:"clone_addr"`
+	RepoOwner    string `json:"repo_owner"`
+	RepoName     string `json:"repo_name"`
+	Mirror       bool   `json:"mirror"`
+	Private      bool   `json:"private"`
+	Description  string `json:"description,omitempty"`
+	Service      string `json:"service,omitempty"`       // "git" for a generic public URL
+	AuthUsername string `json:"auth_username,omitempty"` // "x-access-token" for a GitHub App token
+	AuthPassword string `json:"auth_password,omitempty"` // installation token (private repos)
 }
