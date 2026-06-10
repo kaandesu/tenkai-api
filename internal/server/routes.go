@@ -67,6 +67,7 @@ func (s *Server) registerRoutes() {
 		publicGroup.POST("/waiting-list", waitinglist.Submit(s.db))
 		publicGroup.POST("/kampai-waiting-list", waitinglist.KampaiListSubmit(s.db))
 		publicGroup.GET("/social", campaigns.ListPublicArtifacts(s.db))
+		publicGroup.GET("/marketplace", projects.PublicMarketplace(s.db, s.appCfg))
 	}
 
 	// WebSocket chat — auth handled inside the handler via query param
@@ -190,8 +191,8 @@ func (s *Server) registerRoutes() {
 
 		// Marketplace must be registered before /:slug so "templates" is not
 		// interpreted as a project slug by Gin's wildcard route.
-		projectGroup.GET("/templates", projects.ListTemplates(s.db))
-		projectGroup.POST("/templates/:templateSlug", projects.RequireCredits(s.db, s.appCfg), projects.DeployTemplate(s.db, s.appCfg))
+		projectGroup.GET("/templates", projects.ListTemplates(s.db, s.appCfg))
+		projectGroup.POST("/templates/:templateSlug", projects.RequireTemplateCredits(s.db, s.appCfg), projects.DeployTemplate(s.db, s.appCfg))
 
 		projectGroup.GET("/:slug", projects.GetProject(s.db))
 		projectGroup.POST("/:slug/deploy-draft", projects.DeployDraftProject(s.db, s.appCfg))
