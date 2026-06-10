@@ -6,8 +6,8 @@ services:
       dockerfile: Dockerfile
       target: api
     restart: unless-stopped
-    ports:
-      - "8313:8313"
+    expose:
+      - "8313"
     environment:
       APP_ENV: ${APP_ENV}
       PORT: "8313"
