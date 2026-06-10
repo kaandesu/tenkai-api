@@ -60,6 +60,7 @@ posthog:
 
 billing:
   deploy_cost: 50
+  auto_sync_cost: 20
   packs:
     - id: "starter"
       name: "Starter"

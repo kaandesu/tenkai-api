@@ -55,8 +55,9 @@ type AppConfig struct {
 		TemplatePort           int    `yaml:"template_port"`
 	} `yaml:"deployer"`
 	Billing struct {
-		DeployCost int          `yaml:"deploy_cost"`
-		Packs      []CreditPack `yaml:"packs"`
+		DeployCost   int          `yaml:"deploy_cost"`
+		AutoSyncCost int          `yaml:"auto_sync_cost"` // default: 20 (charged per push-triggered auto-deploy)
+		Packs        []CreditPack `yaml:"packs"`
 	} `yaml:"billing"`
 	PostHog struct {
 		PersonalAPIKey string `yaml:"personal_api_key"` // override: POSTHOG_PERSONAL_API_KEY
