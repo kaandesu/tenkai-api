@@ -15,28 +15,61 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// marketplaceItem is the public-safe view of a template (no compose internals).
+type marketplaceItem struct {
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Icon        string `json:"icon"`
+	LogoURL     string `json:"logo_url"`
+	Category    string `json:"category"`
+	DeployCost  int    `json:"deploy_cost"`
+}
+
+func marketplaceItems(ts []models.MarketplaceTemplate, appCfg *config.AppConfig) []marketplaceItem {
+	out := make([]marketplaceItem, len(ts))
+	for i, t := range ts {
+		out[i] = marketplaceItem{
+			Slug: t.Slug, Name: t.Name, Description: t.Description,
+			Icon: t.Icon, LogoURL: t.LogoURL, Category: t.Category,
+			DeployCost: TemplateDeployCost(appCfg, t),
+		}
+	}
+	return out
+}
+
 // ListTemplates handles GET /projects/templates — the one-click marketplace catalog.
-func ListTemplates(db *database.Service) gin.HandlerFunc {
+func ListTemplates(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ts, err := db.ListMarketplaceTemplates()
 		if err != nil {
 			response.Respond(c, http.StatusInternalServerError, "Failed to list templates", nil)
 			return
 		}
-		// Strip compose internals from the list view.
-		type item struct {
-			Slug        string `json:"slug"`
-			Name        string `json:"name"`
-			Description string `json:"description"`
-			Icon        string `json:"icon"`
-			Category    string `json:"category"`
-		}
-		out := make([]item, len(ts))
-		for i, t := range ts {
-			out[i] = item{t.Slug, t.Name, t.Description, t.Icon, t.Category}
-		}
-		response.Respond(c, http.StatusOK, "Templates", out)
+		response.Respond(c, http.StatusOK, "Templates", marketplaceItems(ts, appCfg))
 	}
+}
+
+// PublicMarketplace handles GET /public/marketplace — the same catalog, no auth,
+// for the landing page's "open source in one click" section.
+func PublicMarketplace(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ts, err := db.ListMarketplaceTemplates()
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to list templates", nil)
+			return
+		}
+		response.Respond(c, http.StatusOK, "Marketplace", marketplaceItems(ts, appCfg))
+	}
+}
+
+// TemplateDeployCost returns the credit cost to deploy a template: the
+// template's own deploy_cost if set, otherwise the platform default.
+func TemplateDeployCost(appCfg *config.AppConfig, tmpl models.MarketplaceTemplate) int {
+	if tmpl.DeployCost > 0 {
+		return tmpl.DeployCost
+	}
+	return DeployCost(appCfg)
 }
 
 // StartTemplateDeploy creates a project from a marketplace template and kicks
@@ -60,7 +93,12 @@ func StartTemplateDeploy(db *database.Service, appCfg *config.AppConfig, userID 
 		return p, fmt.Errorf("create project: %w", err)
 	}
 
-	_ = db.ChargeCredits(userID, DeployCost(appCfg), "deploy", p.Slug, &p.ID)
+	// Charge the per-template cost. If the user can't afford it, roll back the
+	// project so the chat-tool path (no HTTP credit gate) can't deploy for free.
+	if err := db.ChargeCredits(userID, TemplateDeployCost(appCfg, tmpl), "deploy", p.Slug, &p.ID); err != nil {
+		_ = db.DeleteProject(p.ID)
+		return models.Project{}, err
+	}
 
 	// Supabase ships as a vendored official docker-compose stack (not Coolify's
 	// native service type). It has its own deploy path: generate secrets, write

@@ -32,6 +32,25 @@ func RequireCredits(db *database.Service, appCfg *config.AppConfig) gin.HandlerF
 	}
 }
 
+// RequireTemplateCredits pre-checks the user can afford a marketplace template
+// deploy, using the template's own per-deploy cost (falls back to the default).
+func RequireTemplateCredits(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+		cost := DeployCost(appCfg)
+		if tmpl, err := db.GetMarketplaceTemplate(c.Param("templateSlug")); err == nil {
+			cost = TemplateDeployCost(appCfg, tmpl)
+		}
+		if user.Credits < int64(cost) {
+			c.AbortWithStatusJSON(http.StatusPaymentRequired, gin.H{
+				"error": "insufficient credits", "required": cost, "available": user.Credits,
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
 // ownedProject loads a project by slug and verifies the caller owns it.
 func ownedProject(c *gin.Context, db *database.Service) (models.Project, models.User, bool) {
 	user := c.MustGet("user").(models.User)
