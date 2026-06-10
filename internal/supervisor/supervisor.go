@@ -175,6 +175,8 @@ func (s *Supervisor) runBuild(ctx context.Context, task *models.BuildTask) error
 		switch task.TaskType {
 		case "resync":
 			return s.runResync(ctx, task)
+		case "autosync":
+			return s.runAutoSync(ctx, task)
 		case "inject_analytics":
 			return s.runInjectAnalytics(ctx, task)
 		default:

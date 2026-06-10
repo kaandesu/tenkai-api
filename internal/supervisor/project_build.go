@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	gh "founders-toolkit-api/internal/github"
 	"founders-toolkit-api/models"
 	"log"
 	"os"
@@ -13,6 +14,26 @@ import (
 
 	"github.com/google/uuid"
 )
+
+// authedOriginURL returns the project's origin URL, injecting a fresh GitHub App
+// installation token for private repos so git fetch/merge can reach them.
+// Falls back to the raw URL when the App isn't configured or the repo is public.
+func (s *Supervisor) authedOriginURL(ctx context.Context, project models.Project) string {
+	if project.GithubInstallationID == 0 {
+		return project.OriginURL
+	}
+	client := gh.Shared()
+	if !client.Configured() {
+		log.Printf("[supervisor] %s: private repo but GitHub App not configured", project.Slug)
+		return project.OriginURL
+	}
+	token, _, err := client.InstallationToken(ctx, project.GithubInstallationID)
+	if err != nil {
+		log.Printf("[supervisor] %s: installation token failed: %v", project.Slug, err)
+		return project.OriginURL
+	}
+	return gh.AuthedCloneURL(project.OriginURL, token)
+}
 
 // initTxt is the entrypoint prompt the agent reads on startup (same convention as Kampai).
 const projectInitTxt = `Read ./AGENTS.md and execute it fully. Do not explain steps. Execute immediately with no commentary between actions.`
@@ -167,7 +188,7 @@ func (s *Supervisor) runAnalyze(ctx context.Context, task *models.BuildTask) err
 	// Resync: pull the latest code from the user's origin, preserving our
 	// scaffolding commits on top (best-effort; conflicts surface as blockers).
 	if project.OriginURL != "" {
-		mergeOriginIntoWorkspace(ctx, workspaceDir, project.OriginURL, project.DefaultBranch)
+		mergeOriginIntoWorkspace(ctx, workspaceDir, s.authedOriginURL(ctx, project), project.DefaultBranch)
 	}
 
 	// Deterministic fast path: check what files exist before spinning up the agent.
@@ -267,6 +288,69 @@ runAgent:
 	return nil
 }
 
+// runAutoSync is the push-triggered, agentless sync path. It pulls the latest
+// origin, merges it on top of our scaffolding, pushes to Gitea, and redeploys —
+// never running the agent. On any fetch/merge error it logs and stops (it does
+// NOT fall back to runAnalyze), keeping auto-sync free and predictable.
+func (s *Supervisor) runAutoSync(ctx context.Context, task *models.BuildTask) error {
+	if task.ProjectID == nil {
+		return fmt.Errorf("runAutoSync called without project id")
+	}
+	project, err := s.db.GetProjectByID(*task.ProjectID)
+	if err != nil {
+		return fmt.Errorf("load project %d: %w", *task.ProjectID, err)
+	}
+
+	workspaceDir := filepath.Join(s.cfg.WorkspaceDir, task.CompanySlug)
+	if err := os.MkdirAll(s.cfg.WorkspaceDir, 0755); err != nil {
+		return fmt.Errorf("create workspace root: %w", err)
+	}
+
+	// Sync our Gitea mirror copy.
+	repoURL := repoURLWithToken(task.RepoURL, s.cfg.GiteaToken)
+	if err := cloneOrPull(ctx, repoURL, workspaceDir); err != nil {
+		return fmt.Errorf("git sync: %w", err)
+	}
+
+	// No origin (e.g. marketplace template) — just redeploy current HEAD.
+	if project.OriginURL == "" {
+		s.queueProjectDeploy(task, project.ID)
+		return nil
+	}
+
+	branch := project.DefaultBranch
+	if branch == "" {
+		branch = "main"
+	}
+	originURL := s.authedOriginURL(ctx, project)
+
+	if err := fetchOrigin(ctx, workspaceDir, originURL, branch); err != nil {
+		log.Printf("[supervisor] autosync %s: fetch failed, skipping: %v", task.CompanySlug, err)
+		return nil
+	}
+	latestOriginCommit, err := remoteHeadCommit(ctx, workspaceDir, "vc_origin", branch)
+	if err != nil {
+		log.Printf("[supervisor] autosync %s: cannot read origin HEAD, skipping: %v", task.CompanySlug, err)
+		return nil
+	}
+
+	if err := mergeOrigin(ctx, workspaceDir, originURL, branch); err != nil {
+		log.Printf("[supervisor] autosync %s: merge failed, skipping (use manual resync): %v", task.CompanySlug, err)
+		return nil
+	}
+
+	if err := commitAndPush(ctx, workspaceDir, "chore: auto-sync pull"); err != nil {
+		log.Printf("[supervisor] autosync %s: push warning: %v", task.CompanySlug, err)
+	}
+
+	// Track the new origin HEAD so a later manual resync diffs from here.
+	project.LastScaffoldCommit = latestOriginCommit
+	_ = s.db.UpdateProject(&project)
+
+	s.queueProjectDeploy(task, project.ID)
+	return nil
+}
+
 // runResync is the smart resync path: pull the latest origin, diff against the
 // last scaffolded commit, and only spin up the agent if scaffold-relevant files
 // changed. If the merge itself fails, fall back to a full agent analyze.
@@ -301,9 +385,10 @@ func (s *Supervisor) runResync(ctx context.Context, task *models.BuildTask) erro
 	if branch == "" {
 		branch = "main"
 	}
+	originURL := s.authedOriginURL(ctx, project)
 
 	// 3. Fetch origin so we can inspect what changed before merging.
-	if err := fetchOrigin(ctx, workspaceDir, project.OriginURL, branch); err != nil {
+	if err := fetchOrigin(ctx, workspaceDir, originURL, branch); err != nil {
 		// Can't reach origin — fall back to agent so it can surface the error.
 		log.Printf("[supervisor] resync %s: fetch failed, falling back to full analyze: %v", task.CompanySlug, err)
 		return s.runAnalyze(ctx, task)
@@ -344,7 +429,7 @@ func (s *Supervisor) runResync(ctx context.Context, task *models.BuildTask) erro
 	}
 
 	// 5. Agentless path: merge origin + push + deploy.
-	if err := mergeOrigin(ctx, workspaceDir, project.OriginURL, branch); err != nil {
+	if err := mergeOrigin(ctx, workspaceDir, originURL, branch); err != nil {
 		// Auto-merge failed (unexpected for -X theirs) — let the agent sort it out.
 		log.Printf("[supervisor] resync %s: merge failed, falling back to agent: %v", task.CompanySlug, err)
 		return s.runAnalyze(ctx, task)
