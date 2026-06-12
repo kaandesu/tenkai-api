@@ -8,6 +8,7 @@ type CompanyDeployment struct {
 	CompanySlug        string `json:"company_slug" gorm:"column:company_slug;not null;uniqueIndex"`
 	CoolifyAppUUID     string `json:"coolify_app_uuid" gorm:"column:coolify_app_uuid;not null"`
 	CoolifyProjectUUID string `json:"coolify_project_uuid,omitempty" gorm:"column:coolify_project_uuid"`
+	ServerUUID         string `json:"server_uuid,omitempty" gorm:"column:server_uuid"`
 	RepoURL            string `json:"repo_url" gorm:"column:repo_url;not null"`
 	Branch             string `json:"branch" gorm:"column:branch;default:main"`
 	FQDN               string `json:"fqdn" gorm:"column:fqdn;not null"`
