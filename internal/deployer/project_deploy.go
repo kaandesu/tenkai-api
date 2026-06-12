@@ -62,6 +62,7 @@ func (d *Deployer) runDeployProject(ctx context.Context, task *models.DeployTask
 
 	// Persist app UUID + fqdn on the project.
 	p.CoolifyAppUUID = appUUID
+	p.ServerUUID = d.coolify.ServerUUID()
 	p.FQDN = fqdn
 	p.Status = "deploying"
 	if err := d.db.UpdateProject(&p); err != nil {
