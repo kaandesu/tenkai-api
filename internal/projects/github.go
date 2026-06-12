@@ -81,7 +81,7 @@ func verifyState(state string) (int64, error) {
 func frontendRedirect(ok bool) string {
 	base := os.Getenv("FRONTEND_URL")
 	if base == "" {
-		base = "https://app.kampai.dev"
+		base = "https://tenkai.kampai.dev"
 	}
 	status := "connected"
 	if !ok {

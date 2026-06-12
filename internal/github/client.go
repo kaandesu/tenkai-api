@@ -11,8 +11,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +57,7 @@ func Shared() *Client {
 	}
 	c, err := NewFromEnv()
 	if err != nil {
+		log.Printf("[github] Shared(): not configured: %v", err)
 		return nil
 	}
 	shared = c
@@ -67,12 +70,19 @@ func NewFromEnv() (*Client, error) {
 	appID := strings.TrimSpace(os.Getenv("GITHUB_APP_ID"))
 	appSlug := strings.TrimSpace(os.Getenv("GITHUB_APP_SLUG"))
 	pemKey := os.Getenv("GITHUB_APP_PRIVATE_KEY")
+	log.Printf("[github] NewFromEnv: appID=%q appSlug=%q pemLen=%d pemHasBegin=%t pemHasNewline=%t",
+		appID, appSlug, len(pemKey),
+		strings.Contains(pemKey, "BEGIN"), strings.Contains(pemKey, "\n"))
 	if appID == "" || appSlug == "" || strings.TrimSpace(pemKey) == "" {
-		return nil, fmt.Errorf("github app not configured")
+		return nil, fmt.Errorf("missing env: appID_set=%t appSlug_set=%t pem_set=%t",
+			appID != "", appSlug != "", strings.TrimSpace(pemKey) != "")
 	}
+	// Coolify/dotenv often store multi-line values with literal "\n" instead of
+	// real newlines, which breaks PEM parsing. Normalize before parsing.
+	pemKey = normalizePEM(pemKey)
 	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(pemKey))
 	if err != nil {
-		return nil, fmt.Errorf("parse GITHUB_APP_PRIVATE_KEY: %w", err)
+		return nil, fmt.Errorf("parse GITHUB_APP_PRIVATE_KEY (pemLen=%d): %w", len(pemKey), err)
 	}
 	return &Client{
 		appID:         appID,
@@ -82,6 +92,58 @@ func NewFromEnv() (*Client, error) {
 		http:          &http.Client{Timeout: 20 * time.Second},
 		cache:         map[int64]cachedToken{},
 	}, nil
+}
+
+var (
+	pemHeaderRe = regexp.MustCompile(`-----BEGIN [^-]+-----`)
+	pemFooterRe = regexp.MustCompile(`-----END [^-]+-----`)
+)
+
+// normalizePEM repairs PEM keys mangled by env-var storage. Hosts like Coolify
+// and .env files commonly break the multi-line key in one of two ways: storing
+// literal "\n" sequences, or flattening the real newlines into spaces. Both make
+// ParseRSAPrivateKeyFromPEM fail with "Key must be a PEM encoded PKCS1/PKCS8".
+// We unescape "\n", then — if the result still has no real newlines — rebuild a
+// valid PEM by extracting the BEGIN/END markers and re-wrapping the base64 body.
+func normalizePEM(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.Trim(s, "\"'")
+	if strings.Contains(s, "\\n") {
+		s = strings.ReplaceAll(s, "\\n", "\n")
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if strings.Contains(s, "\n") {
+		return s
+	}
+	return rewrapPEM(s)
+}
+
+// rewrapPEM reconstructs a valid PEM from a single-line value where the line
+// breaks were replaced by spaces. It pulls out the header/footer markers (which
+// themselves contain spaces, e.g. "RSA PRIVATE KEY") and re-wraps the remaining
+// base64 body at 64 chars. Returns the input unchanged if markers aren't found.
+func rewrapPEM(s string) string {
+	h := pemHeaderRe.FindStringIndex(s)
+	f := pemFooterRe.FindStringIndex(s)
+	if h == nil || f == nil || f[0] < h[1] {
+		return s
+	}
+	header, footer := s[h[0]:h[1]], s[f[0]:f[1]]
+	body := strings.Join(strings.Fields(s[h[1]:f[0]]), "") // strip all whitespace
+	var b strings.Builder
+	b.WriteString(header)
+	b.WriteByte('\n')
+	for i := 0; i < len(body); i += 64 {
+		end := i + 64
+		if end > len(body) {
+			end = len(body)
+		}
+		b.WriteString(body[i:end])
+		b.WriteByte('\n')
+	}
+	b.WriteString(footer)
+	b.WriteByte('\n')
+	return b.String()
 }
 
 // Configured reports whether the App is usable. nil receiver is safe.
