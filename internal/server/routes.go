@@ -189,6 +189,10 @@ func (s *Server) registerRoutes() {
 		projectGroup.POST("", projects.ImportProject(s.db, s.appCfg))
 		projectGroup.GET("", projects.ListProjects(s.db))
 
+		// Drag-and-drop upload: create a project from dropped files. Registered
+		// before /:slug so "upload" is not parsed as a project slug.
+		projectGroup.POST("/upload", projects.UploadProject(s.db, s.appCfg))
+
 		// Marketplace must be registered before /:slug so "templates" is not
 		// interpreted as a project slug by Gin's wildcard route.
 		projectGroup.GET("/templates", projects.ListTemplates(s.db, s.appCfg))

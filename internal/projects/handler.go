@@ -8,6 +8,7 @@ import (
 	"founders-toolkit-api/internal/posthog"
 	"founders-toolkit-api/internal/response"
 	"founders-toolkit-api/models"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -119,6 +120,81 @@ func ImportProject(db *database.Service, appCfg *config.AppConfig) gin.HandlerFu
 			return
 		}
 		response.Respond(c, http.StatusAccepted, "Project import started", p)
+	}
+}
+
+// UploadProject handles POST /projects/upload — create a project from files the
+// user dragged onto the General chat. Multipart: a "name" field (the title) plus
+// repeated "files" parts whose filename carries the repo-relative path. Bytes are
+// junk-filtered + size-capped, then pushed to a fresh private Gitea repo and the
+// analyze→deploy pipeline is kicked off (matches the public-import deploy charge).
+func UploadProject(db *database.Service, appCfg *config.AppConfig) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.MustGet("user").(models.User)
+
+		if cost := DeployCost(appCfg); user.Credits < int64(cost) {
+			c.AbortWithStatusJSON(http.StatusPaymentRequired, gin.H{
+				"error": "insufficient credits", "required": cost, "available": user.Credits,
+			})
+			return
+		}
+
+		// Hard cap the request body so a huge drop can't exhaust memory/disk even
+		// if the client bypasses its own check. Headroom over MaxUploadBytes covers
+		// multipart boundaries + the post-filter junk we accept and then drop.
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxUploadBytes*2)
+		form, err := c.MultipartForm()
+		if err != nil {
+			response.Respond(c, http.StatusBadRequest, "Invalid upload: "+err.Error(), nil)
+			return
+		}
+
+		name := c.PostForm("name")
+		parts := form.File["files"]
+		if len(parts) == 0 {
+			response.Respond(c, http.StatusBadRequest, "No files in upload", nil)
+			return
+		}
+
+		files := make([]UploadFile, 0, len(parts))
+		for _, fh := range parts {
+			f, err := fh.Open()
+			if err != nil {
+				response.Respond(c, http.StatusBadRequest, "Could not read uploaded file", nil)
+				return
+			}
+			content, err := io.ReadAll(f)
+			f.Close()
+			if err != nil {
+				response.Respond(c, http.StatusBadRequest, "Could not read uploaded file", nil)
+				return
+			}
+			// The client sends the repo-relative path as the part filename.
+			files = append(files, UploadFile{Path: fh.Filename, Content: content})
+		}
+
+		// A single .zip is unpacked server-side into its contents.
+		if len(files) == 1 && strings.HasSuffix(strings.ToLower(files[0].Path), ".zip") {
+			expanded, err := ExpandZip(files[0].Content)
+			if err != nil {
+				response.Respond(c, http.StatusBadRequest, "Could not read zip: "+err.Error(), nil)
+				return
+			}
+			files = expanded
+		}
+
+		filtered, err := FilterUploadFiles(files)
+		if err != nil {
+			response.Respond(c, http.StatusBadRequest, err.Error(), nil)
+			return
+		}
+
+		p, err := StartUpload(db, appCfg, user.ID, name, filtered)
+		if err != nil {
+			response.Respond(c, http.StatusInternalServerError, "Failed to create project", nil)
+			return
+		}
+		response.Respond(c, http.StatusAccepted, "Upload started", p)
 	}
 }
 

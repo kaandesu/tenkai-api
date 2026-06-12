@@ -145,11 +145,23 @@ func (c *Client) MigrateRepoAuth(ctx context.Context, slug, cloneAddr, authUsern
 // CreateOrgRepo creates an empty (auto-initialized) repo in the org. Idempotent.
 // Returns (cloneURL, err). Used for marketplace templates that ship a compose file.
 func (c *Client) CreateOrgRepo(ctx context.Context, slug string) (string, error) {
+	return c.createOrgRepo(ctx, slug, false, true)
+}
+
+// CreateOrgRepoPrivate creates an empty (NOT auto-initialized) private repo in the
+// org. Used for drag-and-drop uploads: the repo is left bare so the upload pipeline
+// can `git push` the dropped files as the initial commit without conflicting with an
+// auto-generated README. Idempotent. Returns (cloneURL, err).
+func (c *Client) CreateOrgRepoPrivate(ctx context.Context, slug string) (string, error) {
+	return c.createOrgRepo(ctx, slug, true, false)
+}
+
+func (c *Client) createOrgRepo(ctx context.Context, slug string, private, autoInit bool) (string, error) {
 	if info, err := c.getRepoInfo(ctx, c.org, slug); err == nil {
 		return info.CloneURL, nil
 	}
 	path := fmt.Sprintf("/api/v1/orgs/%s/repos", c.org)
-	body := map[string]any{"name": slug, "private": false, "auto_init": true, "default_branch": "main"}
+	body := map[string]any{"name": slug, "private": private, "auto_init": autoInit, "default_branch": "main"}
 	data, status, err := c.do(ctx, http.MethodPost, path, body)
 	if err != nil {
 		return "", fmt.Errorf("create org repo: %w", err)
