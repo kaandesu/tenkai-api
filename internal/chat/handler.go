@@ -27,6 +27,7 @@ var allowedOrigins = []string{
 	"https://app.kampai.dev",
 	"https://demo.kampai.dev",
 	"https://try.kampai.dev",
+	"https://tenkai.kampai.dev",
 }
 
 const maxChatHistory = 50
