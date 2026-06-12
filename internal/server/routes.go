@@ -230,6 +230,13 @@ func (s *Server) registerRoutes() {
 		projectGroup.GET("/:slug/connection", projects.GetConnectionInfo(s.db))
 	}
 
+	// "My Server": live Docker resource usage across the user's own deployments.
+	serverGroup := s.router.Group("/server")
+	serverGroup.Use(auth.AuthenticateUser(s.db))
+	{
+		serverGroup.GET("/usage", projects.GetServerUsage(s.db, s.appCfg))
+	}
+
 	// Tenkai agent threads + billing
 	agentGrp := s.router.Group("/agent")
 	agentGrp.Use(auth.AuthenticateUser(s.db))

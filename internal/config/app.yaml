@@ -43,6 +43,10 @@ deployer:
   coolify_environment_uuid: "" # set via COOLIFY_ENVIRONMENT_UUID env (from project/xxx/environment/yyy URL)
   coolify_server_uuid: "" # set via COOLIFY_SERVER_UUID env
   coolify_private_key_uuid: "" # set via COOLIFY_PRIVATE_KEY_UUID env (Coolify Keys & Tokens → Private Keys)
+  # "My Server" live metrics read `docker stats` over SSH on the Coolify host:
+  #   COOLIFY_SSH_KEY  env: private key PEM contents, or a path to it (or COOLIFY_SSH_KEY_PATH)
+  #   COOLIFY_SSH_USER env: SSH user with docker access (default: root)
+  #   COOLIFY_SSH_PORT env: SSH port (default: 22)
   base_domain: "tenkai.kampai.dev"
   template_port: 3000
 
